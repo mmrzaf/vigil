@@ -21,6 +21,7 @@ const (
 	AuthorViaRuntime uint32 = 1 << 1
 	AuthorVigil      uint32 = 1 << 2
 	AuthorFixed      uint32 = 1 << 3
+	AuthorEntering   uint32 = 1 << 4
 )
 
 // Rule is one kind of refusal.

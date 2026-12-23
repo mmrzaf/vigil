@@ -511,23 +511,22 @@ static __always_inline void enter_group(struct task_struct *task, __u64 group, b
 	author_of_group(group, &state->author);
 	if (!moved)
 		return;
+	state->author.flags |= AUTHOR_ENTERING;
 	if (bpf_map_lookup_elem(&entered, &group))
 		state->author.flags |= AUTHOR_VIA_RUNTIME;
 	else
 		bpf_map_update_elem(&entered, &group, &one, BPF_ANY);
 }
 
-// systemd starts a unit's process directly inside the unit's control group.
+// systemd starts a unit's process directly inside the unit's control group,
+// and a runtime can do the same with a container's.
 SEC("tp_btf/sched_process_fork")
 int BPF_PROG(on_fork, struct task_struct *parent, struct task_struct *child)
 {
-	__u64 group;
+	__u64 group = group_of(child);
 
-	if (parent->tgid != 1)
-		return 0;
-	group = group_of(child);
 	if (group != group_of(parent))
-		enter_group(child, group, false);
+		enter_group(child, group, parent->tgid != 1);
 	return 0;
 }
 
@@ -711,12 +710,22 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	service = service_of(&author);
 	if (!is_restricted_service(&author, service))
 		return 0;
+	magic = BPF_CORE_READ(inode, i_sb, s_magic);
+	if (author.flags & AUTHOR_ENTERING) {
+		// The runtime runs a copy of itself from memory inside the control
+		// group, before anything of the container's. Only a runtime can
+		// have put a process there.
+		if (magic == TMPFS_MAGIC)
+			return 0;
+		state->author.flags &= ~AUTHOR_ENTERING;
+	}
 
 	__builtin_memset(&state->key, 0, sizeof(state->key));
 	state->key.service = service ? service->id : 0;
 	if (author.flags & AUTHOR_VIA_RUNTIME)
 		state->key.service |= HABIT_VIA_RUNTIME;
-	else if (service && bpf_ktime_get_boot_ns() - service->began < STARTUP)
+	else if (!service || bpf_ktime_get_boot_ns() - service->began < STARTUP)
+		// A control group the sensor has not seen yet was just made.
 		state->key.service |= HABIT_STARTUP;
 	bpf_probe_read_kernel_str(state->key.path, sizeof(state->key.path), state->text);
 	habit = bpf_map_lookup_elem(&programs, &state->key);
@@ -733,7 +742,6 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	else
 		reasons |= PROGRAM_NEW;
 
-	magic = BPF_CORE_READ(inode, i_sb, s_magic);
 	if (magic == TMPFS_MAGIC || magic == RAMFS_MAGIC)
 		reasons |= PROGRAM_IN_MEMORY;
 	if (service && (service->flags & SERVICE_CONTAINER) && service->started &&

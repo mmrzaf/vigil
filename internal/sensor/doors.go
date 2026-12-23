@@ -288,11 +288,60 @@ func (s *Sensor) tell(ctx context.Context, changes []scan.Change, by func(string
 	if newDoors || slices.ContainsFunc(changes, func(c scan.Change) bool {
 		return c.Path == "/etc/passwd" || strings.HasPrefix(c.Path, "/etc/ssh/")
 	}) {
-		if s.doors, err = s.Host.Doors(ctx, s.deployFolders()); err != nil {
+		author, steps := unseen.author, []fact.Step(nil)
+		if len(changes) > 0 {
+			t := by(changes[0].Path)
+			author, steps = t.author, t.steps
+		}
+		if err := s.findDoors(ctx, author, steps); err != nil {
 			return err
 		}
 	}
 	return s.pushDoors()
+}
+
+// findDoors looks for doors again. What is behind one that was not known is
+// taken as it is, because it was not a door when it was put there. Only a way
+// in is told, with whoever brought the door about.
+func (s *Sensor) findDoors(ctx context.Context, author fact.Author, steps []fact.Step) error {
+	doors, err := s.Host.Doors(ctx, s.deployFolders())
+	if err != nil {
+		return err
+	}
+	var fresh []scan.Door
+	for _, d := range doors {
+		if !slices.Contains(s.doors, d) {
+			fresh = append(fresh, d)
+		}
+	}
+	s.doors = doors
+	if len(fresh) == 0 {
+		return nil
+	}
+	found, err := s.Host.Take(fresh, s.state.Files, s.store)
+	if err != nil {
+		return err
+	}
+	for name, file := range found {
+		if _, known := s.state.Files[name]; known {
+			continue
+		}
+		change := scan.Change{Path: name, Class: file.Class, Change: fact.Added, After: &file}
+		s.apply(change)
+		if file.IsFolder() {
+			continue
+		}
+		f, err := s.describeChange(ctx, change)
+		if err != nil {
+			return err
+		}
+		if opensAWay(f.Door) {
+			f.Author, f.Steps, f.Loose = author, steps, author.Kind == fact.Unknown
+			s.remember(author, change)
+			s.record(f)
+		}
+	}
+	return nil
 }
 
 func byPackages(steps []fact.Step) bool {
@@ -487,15 +536,13 @@ func (s *Sensor) leaveOut(changes []scan.Change, written []fact.Fact) []scan.Cha
 // scanDoors compares every door with what is known. A difference may be a
 // change whose report is on its way, so it is only suspected at first.
 func (s *Sensor) scanDoors(ctx context.Context) error {
-	doors, err := s.Host.Doors(ctx, s.deployFolders())
-	if err != nil {
+	if err := s.findDoors(ctx, unseen.author, nil); err != nil {
 		return err
 	}
-	s.doors = doors
 	if err := s.pushSockets(); err != nil {
 		return err
 	}
-	now, err := s.Host.Take(doors, s.state.Files, s.store)
+	now, err := s.Host.Take(s.doors, s.state.Files, s.store)
 	if err != nil {
 		return err
 	}

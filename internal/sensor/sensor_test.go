@@ -328,6 +328,46 @@ func TestADeployHasAnAuthor(t *testing.T) {
 	}
 }
 
+func TestADeployFolderIsTakenAsItIs(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.write("/srv/apps/shop/compose.yaml", "one")
+	id := strings.Repeat("b", 64)
+	w.docker.containers[id] = docker.Container{ID: id, Service: "shop", Lasting: true, ImageID: "sha256:1", Folder: "/srv/apps/shop"}
+	w.sensor.OnContainer(context.Background(), docker.Event{Action: "start", ID: id, At: w.now})
+	w.pass(11 * time.Minute)
+	if n := len(w.of(fact.DoorChanged)); n != 0 {
+		t.Errorf("what was there before is %d pieces of news", n)
+	}
+	w.write("/srv/apps/shop/compose.yaml", "two")
+	w.pass(11 * time.Minute)
+	if f := w.one(fact.DoorChanged); f.Door.Class != fact.Deploys {
+		t.Errorf("recorded %+v", f.Door)
+	}
+}
+
+// The home of a new account may hold a key already. It was no door when the
+// key was put there, and it is one now.
+func TestAKeyThatWaitsForItsAccount(t *testing.T) {
+	w := newWorld(t).start()
+	intruder := w.stranger()
+	auth, _ := publicKey("second key")
+	w.write("/home/support/.ssh/authorized_keys", strings.TrimPrefix(auth, "publickey "))
+	w.write("/etc/passwd", passwd+"support:x:1002:1002::/home/support:/bin/bash\n")
+	w.saw(door(intruder, kernel.DoorOpened, 3, kernel.OutcomeWouldRefuse, "/etc/passwd", ""))
+	w.pass(time.Second)
+	var classes []fact.DoorClass
+	for _, f := range w.of(fact.DoorChanged) {
+		classes = append(classes, f.Door.Class)
+		if f.Author.Kind != fact.Stranger {
+			t.Errorf("%s was changed by %+v", f.Door.Path, f.Author)
+		}
+	}
+	if len(classes) != 2 || classes[0] == classes[1] {
+		t.Errorf("recorded %v", classes)
+	}
+}
+
 func TestTwoWhoCouldHaveAskedMakeItProbable(t *testing.T) {
 	w := newWorld(t).start()
 	one, two := w.group("system.slice/one.service"), w.group("system.slice/two.service")

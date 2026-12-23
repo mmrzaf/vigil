@@ -86,9 +86,8 @@ func (s *Sensor) compareContainer(c docker.Container, author fact.Author) {
 		Name: name, Image: c.Image, ImageID: c.ImageID, Previous: before.ImageID, Revision: c.Revision,
 		Access: c.Access, Gained: gained, Ports: c.Ports,
 	}})
-	if folder := c.Folder; folder != "" && folder != before.Folder {
-		// Look there from now on, and take what is there as it is.
-		delete(s.due, "doors")
+	if c.Folder != "" && c.Folder != before.Folder {
+		s.try("look at a new deployment folder", errors.Join(s.findDoors(context.Background(), author, nil), s.pushDoors()))
 	}
 }
 

@@ -36,6 +36,8 @@ enum author_flags {
 	// The author is a robot's login: a service that does not follow its
 	// control group.
 	AUTHOR_FIXED = 1 << 3,
+	// The process is still the runtime's, on its way into a container.
+	AUTHOR_ENTERING = 1 << 4,
 };
 
 enum rule {
