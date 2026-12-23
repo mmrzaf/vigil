@@ -126,6 +126,20 @@ vigil show ID`)
 	}
 }
 
+func TestApprovingAKeyAnswersTheQuestion(t *testing.T) {
+	teller := newTeller()
+	s := teller.tell(strangerLogin())
+	if !s.Waiting() {
+		t.Fatal("a stranger does not wait for an answer")
+	}
+	login := strangerLogin()
+	login.Author = fact.Author{Kind: fact.Owner, Name: "new laptop", Origin: stranger.Origin}
+	login.Login = &fact.Login{User: "deploy", Address: "203.0.113.9", KeyName: "new laptop", Why: fact.KnownPlace}
+	if teller.tell(login) != s || s.Verdict != judge.Quiet {
+		t.Errorf("after the key was approved: %s, %s", s.Verdict, s.Title())
+	}
+}
+
 func TestABreakInThroughAService(t *testing.T) {
 	check(t, newTeller().tell(networkShell(fact.Refused)), `
 🛡 web-1 · Break-in stopped

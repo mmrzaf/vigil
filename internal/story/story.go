@@ -73,6 +73,15 @@ type Engine struct {
 	open    map[string]*Story
 }
 
+// All returns every story the engine knows, in no order.
+func (e *Engine) All() []*Story {
+	all := make([]*Story, 0, len(e.stories))
+	for _, s := range e.stories {
+		all = append(all, s)
+	}
+	return all
+}
+
 // NewEngine returns an engine that goes on from stories built earlier.
 func NewEngine(earlier []*Story) *Engine {
 	e := &Engine{stories: map[string]*Story{}, open: map[string]*Story{}}
@@ -89,16 +98,13 @@ func key(host, id string) string { return answer.StoryKey(host, id) }
 func (s *Story) group() string { return group(s.Host, s.Author, s.Lane) }
 
 // group names what belongs together: one login, or one service's work or
-// trouble.
+// trouble. A login stays one story when it turns out to be somebody else's.
 func group(host string, author fact.Author, lane string) string {
-	parts := []string{host, string(author.Kind), lane}
 	switch author.Kind {
 	case fact.Owner, fact.Stranger, fact.Robot:
-		parts = append(parts, author.Origin)
-	case fact.Service, fact.System:
-		parts = append(parts, author.Name)
+		return strings.Join([]string{host, "login", author.Origin}, "\x00")
 	}
-	return strings.Join(parts, "\x00")
+	return strings.Join([]string{host, string(author.Kind), lane, author.Name}, "\x00")
 }
 
 // Add tells the engine about a fact. It returns the story it belongs to, or
@@ -176,7 +182,11 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	switch f.Kind {
 	case fact.LoginStarted:
 		s.Login = f.Login
-		// A login that was confirmed later belongs to its new author.
+		// A login that was confirmed later belongs to its new author, and
+		// the question who it is has been answered.
+		if s.Author.Kind == fact.Stranger && f.Author.Kind != fact.Stranger {
+			s.Reasons = slices.DeleteFunc(s.Reasons, func(r Reason) bool { return slices.Contains(whoIsIt, r.Code) })
+		}
 		s.Author = f.Author
 	case fact.LoginEnded:
 		s.Ended = true
@@ -218,6 +228,9 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 		}
 	}
 }
+
+// whoIsIt are the reasons that only ask whose login it is.
+var whoIsIt = []string{"unconfirmed-login", "stranger-login", "login-after-attempts"}
 
 // settle works out the verdict from the reasons and the owner's reply.
 func (s *Story) settle() {

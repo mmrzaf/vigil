@@ -434,12 +434,14 @@ func (s *Store) Note(ctx context.Context, name string, into any) (bool, error) {
 }
 
 // Forget removes entries and stories from before a time. The end of every
-// journal stays, so that what follows can still be checked.
-func (s *Store) Forget(ctx context.Context, before time.Time) (int, error) {
+// journal stays, so that what follows can still be checked, and so does all
+// of the journal in keep: the owner's decisions do not expire.
+func (s *Store) Forget(ctx context.Context, before time.Time, keep identity.ID) (int, error) {
 	removed := 0
 	err := s.within(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `
-DELETE FROM entries WHERE at < ? AND seq < (SELECT max(later.seq) FROM entries AS later WHERE later.journal = entries.journal)`, before.UnixNano())
+DELETE FROM entries WHERE at < ? AND journal <> ?
+	AND seq < (SELECT max(later.seq) FROM entries AS later WHERE later.journal = entries.journal)`, before.UnixNano(), string(keep))
 		if err != nil {
 			return fmt.Errorf("remove old entries: %w", err)
 		}

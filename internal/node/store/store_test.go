@@ -157,7 +157,9 @@ func TestForgettingKeepsTheEnd(t *testing.T) {
 	key, id := newKey(t)
 	entries := write(t, key, 10, "")
 	take(t, s, id, entries[:9], false)
-	removed, err := s.Forget(ctx, day.Add(1000*time.Hour))
+	ownerKey, owner := newKey(t)
+	take(t, s, owner, write(t, ownerKey, 4, ""), false)
+	removed, err := s.Forget(ctx, day.Add(1000*time.Hour), owner)
 	if err != nil || removed != 8 {
 		t.Errorf("removed %d, %v", removed, err)
 	}

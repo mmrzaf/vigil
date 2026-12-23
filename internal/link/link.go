@@ -75,7 +75,9 @@ type Side struct {
 	Known func() (map[identity.ID]bool, <-chan struct{})
 	// Forked is told about proof that a journal was rewritten.
 	Forked func(id identity.ID, proof journal.Signed)
-	Now    func() time.Time
+	// Met is told which node the other side says it is.
+	Met func(node identity.ID)
+	Now func() time.Time
 }
 
 type session struct {
@@ -132,6 +134,9 @@ func (s *Side) Run(ctx context.Context, conn io.ReadWriteCloser) error {
 		return ErrOtherOwner
 	case len(first.Hello.Heads) > maxHeads:
 		return errors.New("the other node claims too many journals")
+	}
+	if s.Met != nil {
+		s.Met(first.Hello.Node)
 	}
 	for id, seq := range first.Hello.Heads {
 		run.has[id], run.offers[id] = seq, seq
