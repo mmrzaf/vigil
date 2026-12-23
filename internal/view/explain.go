@@ -31,3 +31,16 @@ func Explain(h habit.Habit) string {
 	}
 	return h.String()
 }
+
+// ExplainDoubt says why a file or a program does not speak for itself.
+func ExplainDoubt(f fact.Finding) string {
+	about := map[fact.Doubt]string{
+		fact.NoPackage: "belongs to no package", fact.Differs: "is not what " + f.Package + " delivered", fact.Edited: "was changed since it was installed",
+		fact.Missing: "is gone, and " + f.Package + " delivered it", fact.AddedLater: "is not from the container's image",
+		fact.NoFile: "runs from memory and has no file",
+	}[f.Doubt]
+	if f.Service != "" {
+		about = strings.TrimPrefix(about+", runs in "+f.Service, ", ")
+	}
+	return about
+}

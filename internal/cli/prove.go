@@ -128,14 +128,7 @@ func (d *desk) findings(list []view.Finding) string {
 		if f.IsGrave() && f.By == nil && !f.Vouched {
 			mark = "!"
 		}
-		about := map[fact.Doubt]string{
-			fact.NoPackage: "belongs to no package", fact.Differs: "is not what " + f.Package + " delivered", fact.Edited: "was changed since it was installed",
-			fact.Missing: "is gone, and " + f.Package + " delivered it", fact.AddedLater: "is not from the container's image",
-			fact.NoFile: "runs from memory and has no file", fact.Replaced: "",
-		}[f.Doubt]
-		if f.Service != "" {
-			about = strings.TrimPrefix(about+", runs in "+f.Service, ", ")
-		}
+		about := view.ExplainDoubt(f.Finding)
 		who := "from before Vigil came, or in a place it does not watch"
 		switch {
 		case f.Vouched:
