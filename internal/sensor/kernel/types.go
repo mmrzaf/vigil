@@ -1,0 +1,227 @@
+// Package kernel loads Vigil's kernel programs and talks to them. It is the
+// only package that knows the memory layout shared with bpf/vigil.h.
+package kernel
+
+// AuthorKind says who a process acts for.
+type AuthorKind uint32
+
+const (
+	AuthorNone     AuthorKind = 0
+	AuthorSystem   AuthorKind = 1
+	AuthorOwner    AuthorKind = 2
+	AuthorStranger AuthorKind = 3
+	AuthorService  AuthorKind = 4
+)
+
+// Author flags.
+const (
+	AuthorArriving   uint32 = 1 << 0
+	AuthorViaRuntime uint32 = 1 << 1
+	AuthorVigil      uint32 = 1 << 2
+	AuthorFixed      uint32 = 1 << 3
+)
+
+// Rule is one kind of refusal.
+type Rule uint32
+
+const (
+	RuleNone     Rule = 0
+	RuleStranger Rule = 1
+	RuleShell    Rule = 2
+	RuleProgram  Rule = 3
+	RuleDoors    Rule = 4
+	RuleReach    Rule = 5
+	RuleOutbound Rule = 6
+	RulePower    Rule = 7
+	RuleSelf     Rule = 8
+	ruleCount    Rule = 9
+)
+
+// Mode is what a rule does when it is broken.
+type Mode uint32
+
+const (
+	ModeOff        Mode = 0
+	ModeRehearsing Mode = 1
+	ModeArmed      Mode = 2
+)
+
+// Outcome is what happened to an action.
+type Outcome uint32
+
+const (
+	OutcomeSeen        Outcome = 1
+	OutcomeWouldRefuse Outcome = 2
+	OutcomeRefused     Outcome = 3
+)
+
+// FactKind is the kind of action a fact is about.
+type FactKind uint32
+
+const (
+	FactDoor      FactKind = 1
+	FactProgram   FactKind = 2
+	FactReach     FactKind = 3
+	FactOutbound  FactKind = 4
+	FactPower     FactKind = 5
+	FactSignal    FactKind = 6
+	FactInspect   FactKind = 7
+	FactWrite     FactKind = 8
+	FactRead      FactKind = 9
+	FactListen    FactKind = 10
+	FactNamespace FactKind = 11
+)
+
+// What happened to a door.
+const (
+	DoorOpened  uint32 = 1
+	DoorCreated uint32 = 2
+	DoorRemoved uint32 = 3
+	DoorRenamed uint32 = 4
+	DoorMode    uint32 = 5
+	DoorOwner   uint32 = 6
+	DoorLinked  uint32 = 7
+)
+
+// Why a program start was reported.
+const (
+	ProgramNew       uint32 = 1 << 0
+	ProgramInMemory  uint32 = 1 << 1
+	ProgramChanged   uint32 = 1 << 2
+	ProgramOnNetwork uint32 = 1 << 3
+)
+
+// Service flags.
+const (
+	ServiceTrusted   uint32 = 1 << 0
+	ServiceContainer uint32 = 1 << 1
+	ServiceSettling  uint32 = 1 << 2
+	ServiceGoesOut   uint32 = 1 << 3
+	ServiceRuntime   uint32 = 1 << 4
+	ServiceConsole   uint32 = 1 << 5
+)
+
+// Which part of a service's life a program habit belongs to. The bits are
+// added to the service's number in a ProgramKey.
+const (
+	HabitStartup    uint32 = 1 << 30
+	HabitViaRuntime uint32 = 1 << 31
+)
+
+// Powers beyond the kernel's capability numbers.
+const (
+	PowerSettings uint32 = 61
+	PowerRawDisk  uint32 = 62
+	PowerGroups   uint32 = 63
+)
+
+// Classes of local sockets.
+const (
+	SocketDocker     uint32 = 1
+	SocketContainerd uint32 = 2
+	SocketSystemd    uint32 = 3
+	SocketBus        uint32 = 4
+	SocketVigil      uint32 = 5
+	SocketPublic     uint32 = 6
+)
+
+const (
+	pathLen    = 256
+	keyPathLen = 252
+	programLen = 96
+	nameLen    = 64
+	argLen     = 64
+	args       = 5
+	steps      = 6
+)
+
+// Author is a process's label.
+type Author struct {
+	Kind   AuthorKind
+	Flags  uint32
+	Origin uint64
+}
+
+// Service is what the kernel needs to know about a control group.
+type Service struct {
+	ID      uint32
+	Flags   uint32
+	Started int64
+	Began   uint64
+	Powers  uint64
+	Reach   uint32
+	Doors   uint32
+}
+
+// InodeKey names a file independently of its path.
+type InodeKey struct {
+	Inode  uint64
+	Device uint32
+	_      uint32
+}
+
+// ProgramKey names a program a service may start.
+type ProgramKey struct {
+	Service uint32
+	Path    [keyPathLen]byte
+}
+
+// NewProgramKey returns the key for a path. It reports false for a path too
+// long to be a habit.
+func NewProgramKey(service uint32, path string) (ProgramKey, bool) {
+	key := ProgramKey{Service: service}
+	if len(path) >= keyPathLen {
+		return key, false
+	}
+	copy(key.Path[:], path)
+	return key, true
+}
+
+type rawStep struct {
+	PID     uint32
+	UID     uint32
+	Program [programLen]byte
+}
+
+type rawFact struct {
+	At        uint64
+	Author    Author
+	Group     uint64
+	Kind      FactKind
+	Rule      Rule
+	Outcome   Outcome
+	Class     uint32
+	Detail    uint32
+	Service   uint32
+	PID       uint32
+	UID       uint32
+	LoginUID  uint32
+	Session   uint32
+	Inode     InodeKey
+	Family    uint16
+	Port      uint16
+	Steps     uint32
+	Address   [16]byte
+	Chain     [steps]rawStep
+	Path      [pathLen]byte
+	Other     [pathLen]byte
+	Name      [nameLen]byte
+	OtherName [nameLen]byte
+	Args      [args][argLen]byte
+}
+
+type rawAsker struct {
+	At      uint64
+	Author  Author
+	PID     uint32
+	Class   uint32
+	Changes uint32
+	_       uint32
+	Chain   [steps]rawStep
+}
+
+type budget struct {
+	Since   uint64
+	Used    uint64
+	Skipped uint64
+}

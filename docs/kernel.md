@@ -9,6 +9,7 @@ An author is `{kind, flags, origin}`, kept in task storage.
 - **Inheritance** happens in `task_alloc`, which covers every way of making a task, including kernel worker threads that act for a process.
 - **Services** are recognised by control group. When systemd starts a unit, or a container runtime moves a process into a container, the task's author becomes that control group. A login's author never changes this way, so a stranger cannot leave the label behind by moving to another group.
 - **Logins** are labelled by the sensor before the session's first command. A PAM session hook hands over the login's process, key and address and waits for the answer.
+- **Robots** are logins labelled as services of their own. Their label is fixed and does not follow the control group.
 - **A task with no label** takes its thread group leader's. Failing that, it is the service of its control group.
 
 `origin` identifies the login, or the control group of the service. Everything one origin did belongs together.

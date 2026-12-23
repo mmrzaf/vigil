@@ -1,0 +1,1570 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+//
+// Vigil's kernel part: who is acting, what they may do, and what to report.
+// docs/kernel.md is the description of its behavior.
+#include "kernel.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_core_read.h>
+#include <bpf/bpf_tracing.h>
+#include <bpf/bpf_endian.h>
+#include "vigil.h"
+
+char LICENSE[] SEC("license") = "Dual MIT/GPL";
+
+#define EPERM 1
+#define EAGAIN 11
+
+#define SECOND 1000000000ULL
+#define RELEASE_AFTER (60 * SECOND)
+#define STARTUP (60 * SECOND)
+#define REPEAT_WINDOW (10 * SECOND)
+#define BUDGET_WINDOW (10 * SECOND)
+#define BUDGET 256
+
+#define PF_KTHREAD 0x00200000
+#define FMODE_READ 0x1
+#define FMODE_WRITE 0x2
+
+#define S_IFMT 0170000
+#define S_IFSOCK 0140000
+#define S_IFREG 0100000
+#define S_IFBLK 0060000
+#define S_IFCHR 0020000
+#define S_IFDIR 0040000
+#define S_ISUID 0004000
+#define S_ISGID 0002000
+#define S_IXGRP 0000010
+#define S_IROTH 0000004
+
+#define TMPFS_MAGIC 0x01021994
+#define RAMFS_MAGIC 0x858458f6
+#define CGROUP2_MAGIC 0x63677270
+#define PROC_MAGIC 0x9fa0
+#define SYSFS_MAGIC 0x62656572
+
+#define MINORBITS 20
+#define PTS_MAJOR 136
+#define PTS_MAJORS 8
+
+#define AF_UNIX 1
+#define AF_INET 2
+#define AF_INET6 10
+
+#define CAP_SYS_MODULE 16
+#define CAP_SYS_RAWIO 17
+#define CAP_SYS_PTRACE 19
+#define CAP_SYS_BOOT 22
+#define CAP_MAC_OVERRIDE 32
+#define CAP_MAC_ADMIN 33
+#define CAP_PERFMON 38
+#define CAP_BPF 39
+#define CAP_OPT_NOAUDIT 2
+
+#define PTRACE_MODE_ATTACH 0x2
+
+#define TEMP_DEPTH 24
+
+extern int bpf_path_d_path(struct path *path, char *buf, __u64 buf__sz) __ksym;
+
+// ---------------------------------------------------------------------------
+// State
+
+struct task_state {
+	struct author author;
+	__u64 args;
+	char program[PROGRAM_LEN];
+	char text[PATH_LEN];
+	struct program_key key;
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_TASK_STORAGE);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, int);
+	__type(value, struct task_state);
+} tasks SEC(".maps");
+
+// Logins by the control group of their session, for tasks that have no label.
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 1024);
+	__type(key, __u64);
+	__type(value, struct author);
+} logins SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 4096);
+	__type(key, __u64);
+	__type(value, struct service);
+} services SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 32768);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, struct program_key);
+	__type(value, __u32);
+} programs SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 65536);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, struct inode_key);
+	__type(value, __u32);
+} doors SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 1024);
+	__type(key, struct inode_key);
+	__type(value, __u32);
+} sockets SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 1024);
+	__type(key, struct inode_key);
+	__type(value, __u32);
+} temporary SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 64);
+	__type(key, char[16]);
+	__type(value, __u32);
+} shells SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, RULE_COUNT);
+	__type(key, __u32);
+	__type(value, __u32);
+} rules SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} beat SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} dropped SEC(".maps");
+
+// Control groups a process has already been moved into.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 4096);
+	__type(key, __u64);
+	__type(value, __u8);
+} entered SEC(".maps");
+
+// Who recently asked a runtime for something, so that a change the runtime
+// makes can be traced to the one who asked.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 256);
+	__type(key, __u64);
+	__type(value, struct asker);
+} askers SEC(".maps");
+
+struct connection {
+	__u32 class;
+	__u32 pad;
+	// The stranger that made this listening socket.
+	__u64 made_by;
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_SK_STORAGE);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, int);
+	__type(value, struct connection);
+} connections SEC(".maps");
+
+struct repeat_key {
+	__u64 origin;
+	__u64 what;
+	__u32 kind;
+	__u32 detail;
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 8192);
+	__type(key, struct repeat_key);
+	__type(value, __u64);
+} repeats SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 1024);
+	__type(key, __u64);
+	__type(value, struct budget);
+} budgets SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_RINGBUF);
+	__uint(max_entries, 1 << 20);
+} facts SEC(".maps");
+
+// ---------------------------------------------------------------------------
+// Authors
+
+static __always_inline __u64 group_of(struct task_struct *task)
+{
+	return BPF_CORE_READ(task, cgroups, dfl_cgrp, kn, id);
+}
+
+static __always_inline void author_of_group(__u64 group, struct author *author)
+{
+	struct author *login = bpf_map_lookup_elem(&logins, &group);
+
+	if (login) {
+		*author = *login;
+		return;
+	}
+	author->kind = AUTHOR_SERVICE;
+	author->flags = 0;
+	author->origin = group;
+}
+
+static __always_inline struct task_state *state_of_current(void)
+{
+	struct task_struct *task = bpf_get_current_task_btf();
+
+	return bpf_task_storage_get(&tasks, task, 0, 0);
+}
+
+static __always_inline void current_author(struct author *author)
+{
+	struct task_state *state = state_of_current();
+
+	if (state && state->author.kind) {
+		*author = state->author;
+		return;
+	}
+	author_of_group(bpf_get_current_cgroup_id(), author);
+}
+
+static __always_inline struct service *service_of(const struct author *author)
+{
+	__u64 group = author->origin;
+
+	if (author->kind != AUTHOR_SERVICE)
+		return NULL;
+	return bpf_map_lookup_elem(&services, &group);
+}
+
+// Whether a rule about services applies to this author at all.
+static __always_inline bool is_restricted_service(const struct author *author,
+						  const struct service *service)
+{
+	if (author->kind != AUTHOR_SERVICE)
+		return false;
+	return !service || !(service->flags & (SERVICE_TRUSTED | SERVICE_CONSOLE));
+}
+
+// A stranger is restricted from its first program on. Until then sshd, as
+// root, is still setting the session up.
+static __always_inline bool is_restricted_stranger(const struct author *author)
+{
+	if (author->kind != AUTHOR_STRANGER)
+		return false;
+	if (!(author->flags & AUTHOR_ARRIVING))
+		return true;
+	return (__u32)bpf_get_current_uid_gid() != 0;
+}
+
+// ---------------------------------------------------------------------------
+// Decisions
+
+static __always_inline bool sensor_alive(void)
+{
+	__u32 zero = 0;
+	__u64 *at = bpf_map_lookup_elem(&beat, &zero);
+	__u64 now = bpf_ktime_get_ns();
+
+	return at && *at && now - *at < RELEASE_AFTER;
+}
+
+// What happens to an action that breaks a rule, whoever did it.
+static __always_inline __u32 decide(__u32 rule)
+{
+	__u32 *mode = bpf_map_lookup_elem(&rules, &rule);
+
+	if (!mode || *mode == MODE_OFF)
+		return 0;
+	if (*mode == MODE_ARMED && sensor_alive())
+		return OUTCOME_REFUSED;
+	return OUTCOME_WOULD_REFUSE;
+}
+
+// What happens to an action that is not a habit of the service. A service
+// that is still settling is learned from instead of refused. So is a control
+// group the sensor has not looked at yet: only a trusted process can have
+// made it, a moment ago.
+static __always_inline __u32 decide_habit(__u32 rule, const struct service *service)
+{
+	__u32 outcome = decide(rule);
+
+	if (outcome && (!service || (service->flags & SERVICE_SETTLING)))
+		return OUTCOME_SEEN;
+	return outcome;
+}
+
+static __always_inline int answer(__u32 outcome)
+{
+	return outcome == OUTCOME_REFUSED ? -EPERM : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Reporting
+
+static __always_inline void count_dropped(void)
+{
+	__u32 zero = 0;
+	__u64 *count = bpf_map_lookup_elem(&dropped, &zero);
+
+	if (count)
+		__sync_fetch_and_add(count, 1);
+}
+
+// The same thing by the same author is reported once per window, and one
+// author cannot use up the buffer.
+static __always_inline bool worth_reporting(const struct author *author, __u32 kind,
+					    __u32 detail, __u64 what)
+{
+	struct repeat_key key = {
+		.origin = author->origin,
+		.what = what,
+		.kind = kind,
+		.detail = detail,
+	};
+	__u64 now = bpf_ktime_get_ns();
+	__u64 *last = bpf_map_lookup_elem(&repeats, &key);
+	struct budget *budget;
+
+	if (last && now - *last < REPEAT_WINDOW)
+		return false;
+	bpf_map_update_elem(&repeats, &key, &now, BPF_ANY);
+
+	budget = bpf_map_lookup_elem(&budgets, &key.origin);
+	if (!budget) {
+		struct budget fresh = {.since = now, .used = 1};
+
+		bpf_map_update_elem(&budgets, &key.origin, &fresh, BPF_ANY);
+		return true;
+	}
+	if (now - budget->since > BUDGET_WINDOW) {
+		budget->since = now;
+		budget->used = 0;
+	}
+	if (__sync_fetch_and_add(&budget->used, 1) >= BUDGET) {
+		// The sensor reads this and looks at the doors itself.
+		__sync_fetch_and_add(&budget->skipped, 1);
+		return false;
+	}
+	return true;
+}
+
+static __noinline __u32 trace_steps(struct step *chain)
+{
+	struct task_struct *task = bpf_get_current_task_btf();
+	__u32 count = 0;
+	int i;
+
+	for (i = 0; i < STEPS; i++) {
+		struct task_state *state;
+		struct step *step = &chain[i];
+
+		if (!task || task->pid == 0)
+			break;
+		step->pid = task->tgid;
+		step->uid = BPF_CORE_READ(task, cred, uid.val);
+		state = bpf_task_storage_get(&tasks, task, 0, 0);
+		if (state && state->program[0])
+			bpf_probe_read_kernel(step->program, sizeof(step->program),
+					      state->program);
+		else
+			bpf_probe_read_kernel_str(step->program, sizeof(step->program),
+						  task->comm);
+		count++;
+		if (task->tgid == 1)
+			break;
+		task = task->real_parent;
+	}
+	return count;
+}
+
+static const struct fact empty_fact;
+
+static __noinline struct fact *start_fact(const struct author *author, __u32 kind)
+{
+	struct task_struct *task = bpf_get_current_task_btf();
+	struct fact *fact;
+
+	if (!author)
+		return NULL;
+	fact = bpf_ringbuf_reserve(&facts, sizeof(*fact), 0);
+	if (!fact) {
+		count_dropped();
+		return NULL;
+	}
+	// Too large for the compiler's own way of clearing memory.
+	bpf_probe_read_kernel(fact, sizeof(*fact), &empty_fact);
+	fact->at = bpf_ktime_get_boot_ns();
+	fact->author = *author;
+	fact->group = bpf_get_current_cgroup_id();
+	fact->kind = kind;
+	fact->pid = task->tgid;
+	fact->uid = (__u32)bpf_get_current_uid_gid();
+	fact->login_uid = BPF_CORE_READ(task, loginuid.val);
+	fact->session = task->sessionid;
+	return fact;
+}
+
+static __always_inline struct inode_key key_of(struct inode *inode)
+{
+	struct inode_key key = {};
+
+	key.inode = BPF_CORE_READ(inode, i_ino);
+	key.device = BPF_CORE_READ(inode, i_sb, s_dev);
+	return key;
+}
+
+static __always_inline __u64 mix(__u64 a, __u64 b)
+{
+	a ^= b + 0x9e3779b97f4a7c15ULL + (a << 6) + (a >> 2);
+	return a;
+}
+
+static __always_inline __u64 mix_name(__u64 a, struct dentry *dentry)
+{
+	__u64 words[4] = {};
+
+	bpf_probe_read_kernel_str(words, sizeof(words), BPF_CORE_READ(dentry, d_name.name));
+	return mix(mix(mix(mix(a, words[0]), words[1]), words[2]), words[3]);
+}
+
+// ---------------------------------------------------------------------------
+// Inheritance
+
+SEC("lsm/task_alloc")
+int BPF_PROG(on_task_alloc, struct task_struct *task, unsigned long clone_flags, int ret)
+{
+	struct task_state *parent = state_of_current();
+	struct task_state *child;
+
+	if (ret || !parent || !parent->author.kind)
+		return ret;
+	child = bpf_task_storage_get(&tasks, task, 0, BPF_LOCAL_STORAGE_GET_F_CREATE);
+	if (!child)
+		// A stranger's child must not run without its label.
+		return parent->author.kind == AUTHOR_STRANGER ? -EAGAIN : 0;
+	child->author = parent->author;
+	bpf_probe_read_kernel(child->program, sizeof(child->program), parent->program);
+	return 0;
+}
+
+static __always_inline void enter_group(struct task_struct *task, __u64 group, bool moved)
+{
+	struct task_state *state = bpf_task_storage_get(&tasks, task, 0,
+							BPF_LOCAL_STORAGE_GET_F_CREATE);
+	__u8 one = 1;
+
+	if (!state)
+		return;
+	// Logins keep their author wherever they go.
+	if (state->author.kind == AUTHOR_OWNER || state->author.kind == AUTHOR_STRANGER)
+		return;
+	if (state->author.flags & (AUTHOR_VIGIL | AUTHOR_FIXED))
+		return;
+	if (state->author.kind == AUTHOR_SERVICE && state->author.origin == group)
+		return;
+	author_of_group(group, &state->author);
+	if (!moved)
+		return;
+	if (bpf_map_lookup_elem(&entered, &group))
+		state->author.flags |= AUTHOR_VIA_RUNTIME;
+	else
+		bpf_map_update_elem(&entered, &group, &one, BPF_ANY);
+}
+
+// systemd starts a unit's process directly inside the unit's control group.
+SEC("tp_btf/sched_process_fork")
+int BPF_PROG(on_fork, struct task_struct *parent, struct task_struct *child)
+{
+	__u64 group;
+
+	if (parent->tgid != 1)
+		return 0;
+	group = group_of(child);
+	if (group != group_of(parent))
+		enter_group(child, group, false);
+	return 0;
+}
+
+SEC("tp_btf/cgroup_attach_task")
+int BPF_PROG(on_group_change, struct cgroup *group, const char *path,
+	     struct task_struct *task, bool threadgroup)
+{
+	enter_group(task, BPF_CORE_READ(group, kn, id), true);
+	return 0;
+}
+
+// Label everything that was running before the programs were loaded.
+SEC("iter/task")
+int label_running(struct bpf_iter__task *ctx)
+{
+	struct task_struct *task = ctx->task;
+	struct task_state *state;
+
+	if (!task)
+		return 0;
+	state = bpf_task_storage_get(&tasks, task, 0, BPF_LOCAL_STORAGE_GET_F_CREATE);
+	if (!state || state->author.kind)
+		return 0;
+	if (task->tgid == 1 || (task->flags & PF_KTHREAD)) {
+		state->author.kind = AUTHOR_SYSTEM;
+		return 0;
+	}
+	author_of_group(group_of(task), &state->author);
+	return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Programs
+
+static __always_inline int remember_args(__u64 args)
+{
+	struct task_state *state = state_of_current();
+
+	if (state)
+		state->args = args;
+	return 0;
+}
+
+SEC("fentry/__x64_sys_execve")
+int BPF_PROG(on_execve, const struct pt_regs *regs)
+{
+	return remember_args(BPF_CORE_READ(regs, si));
+}
+
+SEC("fentry/__x64_sys_execveat")
+int BPF_PROG(on_execveat, const struct pt_regs *regs)
+{
+	return remember_args(BPF_CORE_READ(regs, dx));
+}
+
+static __noinline int copy_args(struct fact *fact, __u64 args)
+{
+	int i;
+
+	if (!fact)
+		return 0;
+	for (i = 0; i < ARGS; i++) {
+		__u64 arg = 0;
+
+		if (bpf_probe_read_user(&arg, sizeof(arg), (void *)(args + i * sizeof(arg))) || !arg)
+			break;
+		bpf_probe_read_user_str(fact->args[i], ARG_LEN, (void *)arg);
+	}
+	return 0;
+}
+
+// Whether a standard stream of the current task is an internet socket.
+static __always_inline bool is_on_network(struct files_struct *files, int number)
+{
+	struct fdtable *table = BPF_CORE_READ(files, fdt);
+	struct file **slots = BPF_CORE_READ(table, fd);
+	struct file *file = NULL;
+	struct socket *socket;
+	__u16 family;
+
+	if (bpf_probe_read_kernel(&file, sizeof(file), slots + number) || !file)
+		return false;
+	if ((BPF_CORE_READ(file, f_inode, i_mode) & S_IFMT) != S_IFSOCK)
+		return false;
+	socket = BPF_CORE_READ(file, private_data);
+	family = BPF_CORE_READ(socket, sk, __sk_common.skc_family);
+	return family == AF_INET || family == AF_INET6;
+}
+
+SEC("lsm/bprm_check_security")
+int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
+{
+	struct task_struct *task = bpf_get_current_task_btf();
+	struct task_state *state;
+	struct service *service = NULL;
+	struct author author;
+	struct inode *inode;
+	struct fact *fact;
+	const char *filename, *interp;
+	const unsigned char *base;
+	char name[16] = {};
+	__u32 *habit, reasons = 0, rule = RULE_PROGRAM, outcome, allowed = 0;
+	__u64 magic, group;
+	umode_t mode;
+	int length;
+
+	if (ret)
+		return ret;
+	state = bpf_task_storage_get(&tasks, task, 0, BPF_LOCAL_STORAGE_GET_F_CREATE);
+	if (!state)
+		return 0;
+
+	group = bpf_get_current_cgroup_id();
+	if (!state->author.kind)
+		author_of_group(group, &state->author);
+	// A service is the control group it runs in, whoever started it there.
+	if (state->author.kind == AUTHOR_SERVICE && state->author.origin != group &&
+	    !(state->author.flags & AUTHOR_FIXED))
+		author_of_group(group, &state->author);
+	author = state->author;
+
+	length = bpf_path_d_path(&bprm->file->f_path, state->text, sizeof(state->text));
+	if (length < 0)
+		bpf_probe_read_kernel_str(state->text, sizeof(state->text), bprm->filename);
+
+	// For a script the kernel asks twice: for the script and for its
+	// interpreter. The script is the more telling name.
+	filename = bprm->filename;
+	interp = bprm->interp;
+	if (filename == interp)
+		bpf_probe_read_kernel_str(state->program, sizeof(state->program), state->text);
+
+	inode = bprm->file->f_inode;
+	mode = BPF_CORE_READ(inode, i_mode);
+	base = BPF_CORE_READ(bprm, file, f_path.dentry, d_name.name);
+	bpf_probe_read_kernel_str(name, sizeof(name), base);
+
+	if (author.kind == AUTHOR_STRANGER) {
+		bool gains = ((mode & S_ISUID) && BPF_CORE_READ(inode, i_uid.val) == 0) ||
+			     ((mode & S_ISGID) && (mode & S_IXGRP));
+
+		state->author.flags &= ~AUTHOR_ARRIVING;
+		outcome = gains ? decide(RULE_STRANGER) : OUTCOME_SEEN;
+		fact = start_fact(&author, FACT_PROGRAM);
+		if (fact) {
+			fact->rule = gains ? RULE_STRANGER : RULE_NONE;
+			fact->outcome = outcome;
+			bpf_probe_read_kernel_str(fact->path, sizeof(fact->path), state->text);
+			copy_args(fact, state->args);
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+		return answer(outcome);
+	}
+	if (author.kind == AUTHOR_OWNER) {
+		state->author.flags &= ~AUTHOR_ARRIVING;
+		return 0;
+	}
+	service = service_of(&author);
+	if (!is_restricted_service(&author, service))
+		return 0;
+
+	__builtin_memset(&state->key, 0, sizeof(state->key));
+	state->key.service = service ? service->id : 0;
+	if (author.flags & AUTHOR_VIA_RUNTIME)
+		state->key.service |= HABIT_VIA_RUNTIME;
+	else if (service && bpf_ktime_get_boot_ns() - service->began < STARTUP)
+		state->key.service |= HABIT_STARTUP;
+	bpf_probe_read_kernel_str(state->key.path, sizeof(state->key.path), state->text);
+	habit = bpf_map_lookup_elem(&programs, &state->key);
+	if (habit)
+		allowed = *habit;
+	else
+		reasons |= PROGRAM_NEW;
+
+	magic = BPF_CORE_READ(inode, i_sb, s_magic);
+	if (magic == TMPFS_MAGIC || magic == RAMFS_MAGIC)
+		reasons |= PROGRAM_IN_MEMORY;
+	if (service && (service->flags & SERVICE_CONTAINER) && service->started &&
+	    BPF_CORE_READ(inode, i_ctime_sec) > service->started)
+		reasons |= PROGRAM_CHANGED;
+	if (is_on_network(task->files, 0) || is_on_network(task->files, 1)) {
+		reasons |= PROGRAM_ON_NETWORK;
+		if ((reasons & PROGRAM_NEW) || bpf_map_lookup_elem(&shells, name))
+			rule = RULE_SHELL;
+	}
+
+	if (rule != RULE_SHELL && !(reasons & ~allowed & ~PROGRAM_ON_NETWORK))
+		return 0;
+	// What the runtime puts into a container on request was asked for by
+	// whoever may talk to the runtime. The sensor reports it with its asker.
+	if (rule == RULE_SHELL)
+		outcome = decide(rule);
+	else if (author.flags & AUTHOR_VIA_RUNTIME)
+		outcome = OUTCOME_SEEN;
+	else
+		outcome = decide_habit(rule, service);
+	if (!outcome)
+		return 0;
+
+	if (worth_reporting(&author, FACT_PROGRAM, reasons,
+			    mix(key_of(inode).inode, key_of(inode).device))) {
+		fact = start_fact(&author, FACT_PROGRAM);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->detail = reasons;
+			fact->service = state->key.service;
+			fact->inode = key_of(inode);
+			bpf_probe_read_kernel_str(fact->path, sizeof(fact->path), state->text);
+			copy_args(fact, state->args);
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+// ---------------------------------------------------------------------------
+// Files
+
+static __always_inline bool in_temporary(struct dentry *dentry)
+{
+	int i;
+
+	for (i = 0; i < TEMP_DEPTH; i++) {
+		struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+		struct dentry *parent = BPF_CORE_READ(dentry, d_parent);
+
+		if (inode) {
+			struct inode_key key = key_of(inode);
+
+			if (bpf_map_lookup_elem(&temporary, &key))
+				return true;
+		}
+		if (!parent || parent == dentry)
+			return false;
+		dentry = parent;
+	}
+	return false;
+}
+
+// Whether a file is under /proc/sys, in whichever mount of /proc.
+static __always_inline bool in_proc_sys(struct dentry *dentry)
+{
+	struct dentry *below = NULL;
+	char name[4] = {};
+	int i;
+
+	for (i = 0; i < TEMP_DEPTH; i++) {
+		struct dentry *parent = BPF_CORE_READ(dentry, d_parent);
+
+		if (!parent || parent == dentry)
+			break;
+		below = dentry;
+		dentry = parent;
+	}
+	if (!below)
+		return false;
+	bpf_probe_read_kernel_str(name, sizeof(name), BPF_CORE_READ(below, d_name.name));
+	return name[0] == 's' && name[1] == 'y' && name[2] == 's';
+}
+
+// The class of the door this inode, or the folder holding it, belongs to.
+static __always_inline __u32 door_class(struct inode *inode, struct inode *folder)
+{
+	__u32 *class;
+	struct inode_key key;
+
+	if (inode) {
+		key = key_of(inode);
+		class = bpf_map_lookup_elem(&doors, &key);
+		if (class)
+			return *class;
+	}
+	if (folder) {
+		key = key_of(folder);
+		class = bpf_map_lookup_elem(&doors, &key);
+		if (class)
+			return *class;
+	}
+	return 0;
+}
+
+struct door_change {
+	__u32 op;
+	__u32 class;
+	__u32 detail;
+	struct inode_key key;
+};
+
+static __always_inline __u32 decide_door(const struct author *author,
+					 const struct service *service, __u32 class,
+					 __u32 *rule)
+{
+	*rule = RULE_NONE;
+	if (!is_restricted_service(author, service))
+		return OUTCOME_SEEN;
+	// A control group nobody has looked at yet belongs to a unit or a
+	// container that a trusted process just created.
+	if (!service || (service->doors & (1U << (class & 31))))
+		return OUTCOME_SEEN;
+	*rule = RULE_DOORS;
+	return decide_habit(RULE_DOORS, service);
+}
+
+// A change to a name in a folder.
+static __always_inline int change_name(__u32 op, const struct path *folder,
+				       struct dentry *dentry, const struct path *to,
+				       struct dentry *to_dentry)
+{
+	struct inode *dir = BPF_CORE_READ(folder, dentry, d_inode);
+	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+	struct author author;
+	struct service *service;
+	struct fact *fact;
+	__u32 class, outcome, rule = RULE_NONE, kind = FACT_DOOR;
+
+	current_author(&author);
+	class = door_class(inode, dir);
+	if (!class && to)
+		class = door_class(BPF_CORE_READ(to_dentry, d_inode),
+				   BPF_CORE_READ(to, dentry, d_inode));
+
+	if (is_restricted_stranger(&author)) {
+		if (in_temporary(BPF_CORE_READ(folder, dentry)) &&
+		    (!to || in_temporary(BPF_CORE_READ(to, dentry))))
+			return 0;
+		rule = RULE_STRANGER;
+		outcome = decide(RULE_STRANGER);
+		if (!class)
+			kind = FACT_WRITE;
+	} else {
+		if (!class)
+			return 0;
+		service = service_of(&author);
+		outcome = decide_door(&author, service, class, &rule);
+	}
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, kind, op,
+			    mix_name(key_of(dir).inode, dentry))) {
+		fact = start_fact(&author, kind);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->class = class;
+			fact->detail = op;
+			fact->inode = key_of(dir);
+			bpf_path_d_path((struct path *)folder, fact->path, sizeof(fact->path));
+			bpf_probe_read_kernel_str(fact->name, sizeof(fact->name),
+						  BPF_CORE_READ(dentry, d_name.name));
+			if (to) {
+				bpf_path_d_path((struct path *)to, fact->other,
+						sizeof(fact->other));
+				bpf_probe_read_kernel_str(fact->other_name,
+							  sizeof(fact->other_name),
+							  BPF_CORE_READ(to_dentry, d_name.name));
+			}
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+SEC("lsm/path_mknod")
+int BPF_PROG(on_mknod, const struct path *dir, struct dentry *dentry, umode_t mode,
+	     unsigned int dev, int ret)
+{
+	return ret ? ret : change_name(DOOR_CREATED, dir, dentry, NULL, NULL);
+}
+
+SEC("lsm/path_mkdir")
+int BPF_PROG(on_mkdir, const struct path *dir, struct dentry *dentry, umode_t mode, int ret)
+{
+	return ret ? ret : change_name(DOOR_CREATED, dir, dentry, NULL, NULL);
+}
+
+SEC("lsm/path_symlink")
+int BPF_PROG(on_symlink, const struct path *dir, struct dentry *dentry, const char *old_name,
+	     int ret)
+{
+	return ret ? ret : change_name(DOOR_CREATED, dir, dentry, NULL, NULL);
+}
+
+SEC("lsm/path_link")
+int BPF_PROG(on_link, struct dentry *old_dentry, const struct path *new_dir,
+	     struct dentry *new_dentry, int ret)
+{
+	return ret ? ret : change_name(DOOR_LINKED, new_dir, new_dentry, NULL, NULL);
+}
+
+SEC("lsm/path_unlink")
+int BPF_PROG(on_unlink, const struct path *dir, struct dentry *dentry, int ret)
+{
+	return ret ? ret : change_name(DOOR_REMOVED, dir, dentry, NULL, NULL);
+}
+
+SEC("lsm/path_rmdir")
+int BPF_PROG(on_rmdir, const struct path *dir, struct dentry *dentry, int ret)
+{
+	return ret ? ret : change_name(DOOR_REMOVED, dir, dentry, NULL, NULL);
+}
+
+SEC("lsm/path_rename")
+int BPF_PROG(on_rename, const struct path *old_dir, struct dentry *old_dentry,
+	     const struct path *new_dir, struct dentry *new_dentry, unsigned int flags, int ret)
+{
+	return ret ? ret : change_name(DOOR_RENAMED, old_dir, old_dentry, new_dir, new_dentry);
+}
+
+// A change to an existing file: its mode, its owner or its length.
+static __always_inline int change_file(__u32 op, const struct path *path, bool gives_power)
+{
+	struct dentry *dentry = BPF_CORE_READ(path, dentry);
+	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+	struct author author;
+	struct service *service;
+	struct fact *fact;
+	__u32 class, outcome, rule = RULE_NONE, kind = FACT_DOOR;
+
+	current_author(&author);
+	class = door_class(inode, BPF_CORE_READ(dentry, d_parent, d_inode));
+
+	if (is_restricted_stranger(&author)) {
+		if (in_temporary(dentry) && !gives_power)
+			return 0;
+		rule = RULE_STRANGER;
+		outcome = decide(RULE_STRANGER);
+		if (!class)
+			kind = FACT_WRITE;
+	} else {
+		if (!class && !gives_power)
+			return 0;
+		service = service_of(&author);
+		// Images are built out of setuid files; inside a container they
+		// give nothing on the host.
+		if (!class && service && (service->flags & SERVICE_CONTAINER))
+			return 0;
+		outcome = decide_door(&author, service, class, &rule);
+	}
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, kind, op, mix(key_of(inode).inode, key_of(inode).device))) {
+		fact = start_fact(&author, kind);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->class = class;
+			fact->detail = op;
+			fact->inode = key_of(inode);
+			bpf_path_d_path((struct path *)path, fact->path, sizeof(fact->path));
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+SEC("lsm/path_chmod")
+int BPF_PROG(on_chmod, const struct path *path, umode_t mode, int ret)
+{
+	umode_t before;
+	bool gives_power;
+
+	if (ret)
+		return ret;
+	before = BPF_CORE_READ(path, dentry, d_inode, i_mode);
+	gives_power = (before & S_IFMT) == S_IFREG &&
+		      ((mode & S_ISUID) || ((mode & S_ISGID) && (mode & S_IXGRP)));
+	return change_file(DOOR_MODE, path, gives_power);
+}
+
+SEC("lsm/path_chown")
+int BPF_PROG(on_chown, const struct path *path, __u64 uid, __u64 gid, int ret)
+{
+	return ret ? ret : change_file(DOOR_OWNER, path, false);
+}
+
+SEC("lsm/path_truncate")
+int BPF_PROG(on_truncate, const struct path *path, int ret)
+{
+	return ret ? ret : change_file(DOOR_OPENED, path, false);
+}
+
+static __always_inline int report_open(struct file *file, const struct author *author,
+				       __u32 kind, __u32 rule, __u32 outcome, __u32 class,
+				       __u32 detail)
+{
+	struct inode *inode = file->f_inode;
+	struct fact *fact;
+
+	if (!worth_reporting(author, kind, detail,
+			     mix(key_of(inode).inode, key_of(inode).device)))
+		return answer(outcome);
+	fact = start_fact(author, kind);
+	if (fact) {
+		fact->rule = rule;
+		fact->outcome = outcome;
+		fact->class = class;
+		fact->detail = detail;
+		fact->inode = key_of(inode);
+		bpf_path_d_path(&file->f_path, fact->path, sizeof(fact->path));
+		fact->steps = trace_steps(fact->chain);
+		bpf_ringbuf_submit(fact, 0);
+	}
+	return answer(outcome);
+}
+
+static __always_inline int open_as_stranger(struct file *file, const struct author *author,
+					    umode_t mode, bool writes, __u32 class)
+{
+	struct dentry *dentry = BPF_CORE_READ(file, f_path.dentry);
+	__u32 type = mode & S_IFMT;
+	__u32 outcome;
+
+	if (type == S_IFBLK) {
+		outcome = decide(RULE_STRANGER);
+		return outcome ? report_open(file, author, FACT_POWER, RULE_STRANGER, outcome, 0,
+					     POWER_RAW_DISK) : 0;
+	}
+	if (type == S_IFCHR) {
+		// Another session's terminal shows its owner's keystrokes.
+		dev_t device = BPF_CORE_READ(file, f_inode, i_rdev);
+		__u32 major = device >> MINORBITS;
+		struct task_struct *task = bpf_get_current_task_btf();
+
+		if (major < PTS_MAJOR || major >= PTS_MAJOR + PTS_MAJORS ||
+		    (author->flags & AUTHOR_ARRIVING) ||
+		    (device & ((1U << MINORBITS) - 1)) ==
+			    (__u32)BPF_CORE_READ(task, signal, tty, index))
+			return 0;
+		outcome = decide(RULE_STRANGER);
+		return outcome ? report_open(file, author, FACT_READ, RULE_STRANGER, outcome, 0, 0) : 0;
+	}
+	if (type != S_IFREG)
+		return 0;
+	if (in_temporary(dentry))
+		return 0;
+	if (writes) {
+		outcome = decide(RULE_STRANGER);
+		return outcome ? report_open(file, author, class ? FACT_DOOR : FACT_WRITE,
+					     RULE_STRANGER, outcome, class, DOOR_OPENED) : 0;
+	}
+	// A stranger may read what everyone may read.
+	if (mode & S_IROTH)
+		return 0;
+	outcome = decide(RULE_STRANGER);
+	return outcome ? report_open(file, author, FACT_READ, RULE_STRANGER, outcome, class, 0) : 0;
+}
+
+SEC("lsm/file_open")
+int BPF_PROG(on_open, struct file *file, int ret)
+{
+	struct author author;
+	struct service *service;
+	struct inode *inode;
+	__u32 class, rule, outcome;
+	umode_t mode;
+	bool writes;
+
+	if (ret)
+		return ret;
+	writes = file->f_mode & FMODE_WRITE;
+	current_author(&author);
+	// Reading is only ever restricted for strangers.
+	if (!writes && author.kind != AUTHOR_STRANGER)
+		return 0;
+
+	inode = file->f_inode;
+	mode = BPF_CORE_READ(inode, i_mode);
+	class = writes ? door_class(inode, BPF_CORE_READ(file, f_path.dentry, d_parent, d_inode)) : 0;
+
+	if (author.kind == AUTHOR_STRANGER) {
+		if (!is_restricted_stranger(&author))
+			return 0;
+		return open_as_stranger(file, &author, mode, writes, class);
+	}
+
+	service = service_of(&author);
+	if (is_restricted_service(&author, service)) {
+		__u64 magic = BPF_CORE_READ(inode, i_sb, s_magic);
+		__u32 power = 0;
+
+		if ((mode & S_IFMT) == S_IFBLK)
+			power = POWER_RAW_DISK;
+		else if (magic == CGROUP2_MAGIC &&
+			 !(service && (service->flags & SERVICE_RUNTIME)))
+			power = POWER_GROUPS;
+		else if (magic == SYSFS_MAGIC ||
+			 (magic == PROC_MAGIC && in_proc_sys(BPF_CORE_READ(file, f_path.dentry))))
+			power = POWER_SETTINGS;
+		if (power && service && !(service->powers & (1ULL << power))) {
+			outcome = decide_habit(RULE_POWER, service);
+			return outcome ? report_open(file, &author, FACT_POWER, RULE_POWER,
+						     outcome, 0, power) : 0;
+		}
+	}
+	if (!class || (mode & S_IFMT) != S_IFREG)
+		return 0;
+	outcome = decide_door(&author, service, class, &rule);
+	return outcome ? report_open(file, &author, FACT_DOOR, rule, outcome, class,
+				     DOOR_OPENED) : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Powers
+
+SEC("lsm/capable")
+int BPF_PROG(on_capable, const struct cred *cred, struct user_namespace *ns, int cap,
+	     unsigned int opts, int ret)
+{
+	struct author author;
+	struct service *service;
+	struct fact *fact;
+	__u32 rule, outcome;
+
+	if (ret)
+		return ret;
+	current_author(&author);
+	if (author.kind == AUTHOR_SYSTEM || author.kind == AUTHOR_OWNER)
+		return 0;
+
+	if (author.kind == AUTHOR_STRANGER) {
+		if (!is_restricted_stranger(&author))
+			return 0;
+		rule = RULE_STRANGER;
+		service = NULL;
+	} else {
+		switch (cap) {
+		case CAP_SYS_MODULE:
+		case CAP_SYS_RAWIO:
+		case CAP_SYS_PTRACE:
+		case CAP_SYS_BOOT:
+		case CAP_MAC_OVERRIDE:
+		case CAP_MAC_ADMIN:
+		case CAP_PERFMON:
+		case CAP_BPF:
+			break;
+		default:
+			return 0;
+		}
+		// Asking whether a power is there is not using it.
+		if ((opts & CAP_OPT_NOAUDIT) || BPF_CORE_READ(ns, level) != 0)
+			return 0;
+		service = service_of(&author);
+		if (!is_restricted_service(&author, service) || !service)
+			return 0;
+		if (service->powers & (1ULL << (cap & 63)))
+			return 0;
+		rule = RULE_POWER;
+	}
+	outcome = service ? decide_habit(rule, service) : decide(rule);
+	if (!outcome)
+		return 0;
+	if (!(opts & CAP_OPT_NOAUDIT) && worth_reporting(&author, FACT_POWER, cap, 0)) {
+		fact = start_fact(&author, FACT_POWER);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->detail = cap;
+			fact->service = service ? service->id : 0;
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+SEC("lsm/userns_create")
+int BPF_PROG(on_namespace, const struct cred *cred, int ret)
+{
+	struct author author;
+	struct fact *fact;
+	__u32 outcome;
+
+	if (ret)
+		return ret;
+	current_author(&author);
+	if (!is_restricted_stranger(&author))
+		return 0;
+	outcome = decide(RULE_STRANGER);
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, FACT_NAMESPACE, 0, 0)) {
+		fact = start_fact(&author, FACT_NAMESPACE);
+		if (fact) {
+			fact->rule = RULE_STRANGER;
+			fact->outcome = outcome;
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+// One process acting on another.
+static __always_inline int touch_process(struct task_struct *target, __u32 kind, __u32 detail,
+					 bool guard_only_vigil)
+{
+	struct task_state *state = bpf_task_storage_get(&tasks, target, 0, 0);
+	struct author author, other = {};
+	struct service *service;
+	struct fact *fact;
+	__u32 rule, outcome;
+
+	current_author(&author);
+	if (state)
+		other = state->author;
+	if (other.kind && other.kind == author.kind && other.origin == author.origin)
+		return 0;
+
+	service = service_of(&author);
+	if (is_restricted_stranger(&author))
+		rule = RULE_STRANGER;
+	else if (!is_restricted_service(&author, service))
+		return 0;
+	else if (other.flags & AUTHOR_VIGIL)
+		rule = RULE_SELF;
+	else if (guard_only_vigil || !service ||
+		 (service->powers & (1ULL << CAP_SYS_PTRACE)))
+		return 0;
+	else
+		rule = RULE_POWER;
+
+	outcome = rule == RULE_POWER ? decide_habit(rule, service) : decide(rule);
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, kind, detail, target->tgid)) {
+		fact = start_fact(&author, kind);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->detail = detail;
+			fact->service = service ? service->id : 0;
+			if (state)
+				bpf_probe_read_kernel_str(fact->path, PROGRAM_LEN, state->program);
+			bpf_probe_read_kernel_str(fact->name, 16, target->comm);
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+SEC("lsm/task_kill")
+int BPF_PROG(on_signal, struct task_struct *target, struct kernel_siginfo *info, int sig,
+	     const struct cred *cred, int ret)
+{
+	if (ret || sig == 0)
+		return ret;
+	return touch_process(target, FACT_SIGNAL, sig, true);
+}
+
+SEC("lsm/ptrace_access_check")
+int BPF_PROG(on_inspect, struct task_struct *target, unsigned int mode, int ret)
+{
+	if (ret || !(mode & PTRACE_MODE_ATTACH))
+		return ret;
+	return touch_process(target, FACT_INSPECT, mode, false);
+}
+
+// ---------------------------------------------------------------------------
+// Local sockets
+
+SEC("lsm/unix_stream_connect")
+int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct sock *newsk, int ret)
+{
+	struct unix_sock *peer = (struct unix_sock *)other;
+	struct connection *made;
+	struct dentry *dentry;
+	struct inode *inode;
+	struct inode_key key = {};
+	struct author author;
+	struct service *service;
+	struct fact *fact;
+	__u32 *known, class = 0, rule, outcome;
+
+	if (ret)
+		return ret;
+	dentry = BPF_CORE_READ(peer, path.dentry);
+	inode = dentry ? BPF_CORE_READ(dentry, d_inode) : NULL;
+	if (inode) {
+		key = key_of(inode);
+		known = bpf_map_lookup_elem(&sockets, &key);
+		if (known)
+			class = *known;
+	}
+	current_author(&author);
+
+	if (class == SOCKET_DOCKER || class == SOCKET_CONTAINERD) {
+		struct connection *connection =
+			bpf_sk_storage_get(&connections, sock, 0, BPF_LOCAL_STORAGE_GET_F_CREATE);
+
+		if (connection)
+			connection->class = class;
+	}
+
+	if (is_restricted_stranger(&author)) {
+		if (class == SOCKET_PUBLIC)
+			return 0;
+		made = bpf_sk_storage_get(&connections, other, 0, 0);
+		if (made && made->made_by == author.origin)
+			return 0;
+		rule = RULE_STRANGER;
+		service = NULL;
+	} else if (author.kind == AUTHOR_STRANGER) {
+		// sshd, setting up a stranger's session, needs the login manager
+		// and nothing that starts containers.
+		if (class != SOCKET_DOCKER && class != SOCKET_CONTAINERD)
+			return 0;
+		rule = RULE_STRANGER;
+		service = NULL;
+	} else {
+		service = service_of(&author);
+		if (!class || class == SOCKET_PUBLIC || !service ||
+		    !is_restricted_service(&author, service))
+			return 0;
+		if (service->reach & (1U << (class & 31)))
+			return 0;
+		rule = class == SOCKET_VIGIL ? RULE_SELF : RULE_REACH;
+	}
+	outcome = rule == RULE_REACH ? decide_habit(rule, service) : decide(rule);
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, FACT_REACH, class, mix(key.inode, key.device))) {
+		fact = start_fact(&author, FACT_REACH);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->class = class;
+			fact->inode = key;
+			fact->service = service ? service->id : 0;
+			if (dentry)
+				bpf_probe_read_kernel_str(fact->name, sizeof(fact->name),
+							  BPF_CORE_READ(dentry, d_name.name));
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+static __always_inline bool asks_for_change(const char start[4])
+{
+	return (start[0] == 'P' && (start[1] == 'O' || start[1] == 'U' || start[1] == 'A')) ||
+	       (start[0] == 'D' && start[1] == 'E' && start[2] == 'L');
+}
+
+static __always_inline void remember_asker(struct msghdr *msg, __u32 class)
+{
+	struct author author;
+	struct asker *asker;
+	__u8 type = BPF_CORE_READ(msg, msg_iter.iter_type);
+	void *from = NULL;
+	char start[4] = {};
+	__u64 origin;
+
+	// Clients write their request from user memory, either directly or
+	// through one level of vectors.
+	if (type == bpf_core_enum_value(enum iter_type, ITER_UBUF)) {
+		from = BPF_CORE_READ(msg, msg_iter.ubuf);
+	} else if (type == bpf_core_enum_value(enum iter_type, ITER_IOVEC)) {
+		const struct iovec *vector = BPF_CORE_READ(msg, msg_iter.__iov);
+
+		from = BPF_CORE_READ(vector, iov_base);
+	}
+	if (!from || bpf_probe_read_user(start, sizeof(start), from))
+		return;
+	if (class == SOCKET_DOCKER && !asks_for_change(start))
+		return;
+
+	current_author(&author);
+	origin = author.origin;
+	asker = bpf_map_lookup_elem(&askers, &origin);
+	if (!asker) {
+		// Built in place: the value is too large for the stack.
+		static const struct asker empty;
+
+		bpf_map_update_elem(&askers, &origin, &empty, BPF_NOEXIST);
+		asker = bpf_map_lookup_elem(&askers, &origin);
+		if (!asker)
+			return;
+	}
+	asker->at = bpf_ktime_get_boot_ns();
+	asker->author = author;
+	asker->pid = bpf_get_current_pid_tgid() >> 32;
+	asker->class = class;
+	asker->changes++;
+	trace_steps(asker->chain);
+}
+
+// ---------------------------------------------------------------------------
+// Internet
+
+static __always_inline bool is_public4(__be32 address)
+{
+	__u32 ip = bpf_ntohl(address);
+
+	if (ip == 0 || (ip >> 24) == 127 || (ip >> 24) == 10)
+		return false;
+	if ((ip >> 20) == 0xac1 || (ip >> 16) == 0xc0a8)
+		return false;
+	if ((ip >> 22) == (100 << 2 | 1) || (ip >> 28) >= 14)
+		return false;
+	return true;
+}
+
+static __always_inline bool is_public6(const __u8 *address)
+{
+	__u32 words[4];
+
+	__builtin_memcpy(words, address, sizeof(words));
+	if (words[0] == 0 && words[1] == 0) {
+		if (words[2] == bpf_htonl(0xffff))
+			return is_public4(words[3]);
+		if (words[2] == 0 && bpf_ntohl(words[3]) <= 1)
+			return false;
+	}
+	if ((address[0] & 0xfe) == 0xfc || address[0] == 0xff)
+		return false;
+	if (address[0] == 0xfe && (address[1] & 0xc0) == 0x80)
+		return false;
+	return true;
+}
+
+static __always_inline int go_out(const void *address)
+{
+	struct sockaddr_in6 to = {};
+	struct author author;
+	struct service *service = NULL;
+	struct fact *fact;
+	__u8 where[16] = {};
+	__u16 port;
+	__u32 rule, outcome;
+
+	current_author(&author);
+	if (author.kind == AUTHOR_SYSTEM || author.kind == AUTHOR_OWNER)
+		return 0;
+	if (author.kind == AUTHOR_SERVICE) {
+		service = service_of(&author);
+		if (!service || !is_restricted_service(&author, service) ||
+		    (service->flags & SERVICE_GOES_OUT))
+			return 0;
+	}
+
+	bpf_probe_read_kernel(&to.sin6_family, sizeof(to.sin6_family), address);
+	if (to.sin6_family == AF_INET) {
+		struct sockaddr_in to4 = {};
+
+		bpf_probe_read_kernel(&to4, sizeof(to4), address);
+		// A stranger gets no connections at all, except to this host.
+		if (author.kind == AUTHOR_SERVICE ? !is_public4(to4.sin_addr) :
+						    (bpf_ntohl(to4.sin_addr) >> 24) == 127)
+			return 0;
+		__builtin_memcpy(where, &to4.sin_addr, 4);
+		port = bpf_ntohs(to4.sin_port);
+	} else if (to.sin6_family == AF_INET6) {
+		bpf_probe_read_kernel(&to, sizeof(to), address);
+		if (!is_public6(to.sin6_addr))
+			return 0;
+		__builtin_memcpy(where, to.sin6_addr, 16);
+		port = bpf_ntohs(to.sin6_port);
+	} else {
+		return 0;
+	}
+
+	rule = author.kind == AUTHOR_STRANGER ? RULE_STRANGER : RULE_OUTBOUND;
+	outcome = service ? decide_habit(rule, service) : decide(rule);
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, FACT_OUTBOUND, port,
+			    mix(*(__u64 *)where, *(__u64 *)(where + 8)))) {
+		fact = start_fact(&author, FACT_OUTBOUND);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->service = service ? service->id : 0;
+			fact->family = to.sin6_family;
+			fact->port = port;
+			__builtin_memcpy(fact->address, where, sizeof(fact->address));
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+SEC("lsm/socket_connect")
+int BPF_PROG(on_connect, struct socket *sock, struct sockaddr *address, int addrlen, int ret)
+{
+	return ret ? ret : go_out(address);
+}
+
+SEC("lsm/socket_sendmsg")
+int BPF_PROG(on_send, struct socket *sock, struct msghdr *msg, int size, int ret)
+{
+	struct sock *sk;
+	void *name;
+
+	if (ret)
+		return ret;
+	sk = sock->sk;
+	if (sk && BPF_CORE_READ(sk, __sk_common.skc_family) == AF_UNIX) {
+		struct connection *connection = bpf_sk_storage_get(&connections, sk, 0, 0);
+
+		if (connection)
+			remember_asker(msg, connection->class);
+		return 0;
+	}
+	// A datagram can name its destination without connecting first.
+	name = BPF_CORE_READ(msg, msg_name);
+	return name ? go_out(name) : 0;
+}
+
+SEC("lsm/socket_listen")
+int BPF_PROG(on_listen, struct socket *sock, int backlog, int ret)
+{
+	struct sock *sk = sock->sk;
+	struct author author;
+	struct fact *fact;
+	__u16 family, port;
+
+	if (ret || !sk)
+		return ret;
+	family = BPF_CORE_READ(sk, __sk_common.skc_family);
+	current_author(&author);
+	if (family == AF_UNIX && author.kind == AUTHOR_STRANGER) {
+		struct connection *made = bpf_sk_storage_get(&connections, sk, 0,
+							     BPF_LOCAL_STORAGE_GET_F_CREATE);
+
+		if (made)
+			made->made_by = author.origin;
+		return 0;
+	}
+	if (family != AF_INET && family != AF_INET6)
+		return 0;
+	port = BPF_CORE_READ(sk, __sk_common.skc_num);
+	if (!worth_reporting(&author, FACT_LISTEN, port, family))
+		return 0;
+	fact = start_fact(&author, FACT_LISTEN);
+	if (fact) {
+		fact->outcome = OUTCOME_SEEN;
+		fact->family = family;
+		fact->port = port;
+		if (family == AF_INET) {
+			__be32 address = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr);
+
+			__builtin_memcpy(fact->address, &address, sizeof(address));
+		} else {
+			struct in6_addr address = BPF_CORE_READ(sk, __sk_common.skc_v6_rcv_saddr);
+
+			__builtin_memcpy(fact->address, &address, sizeof(address));
+		}
+		fact->steps = trace_steps(fact->chain);
+		bpf_ringbuf_submit(fact, 0);
+	}
+	return 0;
+}

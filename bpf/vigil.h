@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+//
+// Values and layouts shared by the kernel programs and the sensor.
+// internal/sensor/kernel mirrors them, and a test there compares the two.
+#ifndef VIGIL_H
+#define VIGIL_H
+
+#define PATH_LEN 256
+#define KEY_PATH_LEN 252
+#define PROGRAM_LEN 96
+#define NAME_LEN 64
+#define ARG_LEN 64
+#define ARGS 5
+#define STEPS 6
+
+enum author_kind {
+	AUTHOR_NONE = 0,
+	AUTHOR_SYSTEM = 1,
+	AUTHOR_OWNER = 2,
+	AUTHOR_STRANGER = 3,
+	AUTHOR_SERVICE = 4,
+};
+
+enum author_flags {
+	// The login has not started its first program yet. sshd is still doing
+	// its own work for it.
+	AUTHOR_ARRIVING = 1 << 0,
+	// The process entered the container through the runtime.
+	AUTHOR_VIA_RUNTIME = 1 << 1,
+	// The process belongs to Vigil.
+	AUTHOR_VIGIL = 1 << 2,
+	// The author is a robot's login: a service that does not follow its
+	// control group.
+	AUTHOR_FIXED = 1 << 3,
+};
+
+enum rule {
+	RULE_NONE = 0,
+	RULE_STRANGER = 1,
+	RULE_SHELL = 2,
+	RULE_PROGRAM = 3,
+	RULE_DOORS = 4,
+	RULE_REACH = 5,
+	RULE_OUTBOUND = 6,
+	RULE_POWER = 7,
+	RULE_SELF = 8,
+	RULE_COUNT = 9,
+};
+
+enum mode {
+	MODE_OFF = 0,
+	MODE_REHEARSING = 1,
+	MODE_ARMED = 2,
+};
+
+enum outcome {
+	OUTCOME_SEEN = 1,
+	OUTCOME_WOULD_REFUSE = 2,
+	OUTCOME_REFUSED = 3,
+};
+
+enum fact_kind {
+	FACT_DOOR = 1,
+	FACT_PROGRAM = 2,
+	FACT_REACH = 3,
+	FACT_OUTBOUND = 4,
+	FACT_POWER = 5,
+	FACT_SIGNAL = 6,
+	FACT_INSPECT = 7,
+	FACT_WRITE = 8,
+	FACT_READ = 9,
+	FACT_LISTEN = 10,
+	FACT_NAMESPACE = 11,
+};
+
+enum door_op {
+	DOOR_OPENED = 1,
+	DOOR_CREATED = 2,
+	DOOR_REMOVED = 3,
+	DOOR_RENAMED = 4,
+	DOOR_MODE = 5,
+	DOOR_OWNER = 6,
+	DOOR_LINKED = 7,
+};
+
+// Why a program start was reported.
+enum program_reason {
+	PROGRAM_NEW = 1 << 0,
+	PROGRAM_IN_MEMORY = 1 << 1,
+	PROGRAM_CHANGED = 1 << 2,
+	PROGRAM_ON_NETWORK = 1 << 3,
+};
+
+enum service_flags {
+	// The owner's or the system's own machinery: no rule applies.
+	SERVICE_TRUSTED = 1 << 0,
+	SERVICE_CONTAINER = 1 << 1,
+	// A deploy just happened: violations are learned instead of refused.
+	SERVICE_SETTLING = 1 << 2,
+	// Talking to the internet is a habit.
+	SERVICE_GOES_OUT = 1 << 3,
+	// Moves processes between control groups as its job.
+	SERVICE_RUNTIME = 1 << 4,
+	// The provider's console: its processes act for the owner.
+	SERVICE_CONSOLE = 1 << 5,
+};
+
+// Powers beyond the capability numbers, kept in the same bit set.
+#define POWER_SETTINGS 61
+#define POWER_RAW_DISK 62
+#define POWER_GROUPS 63
+
+enum socket_class {
+	SOCKET_DOCKER = 1,
+	SOCKET_CONTAINERD = 2,
+	SOCKET_SYSTEMD = 3,
+	SOCKET_BUS = 4,
+	SOCKET_VIGIL = 5,
+	// Harmless to reach: name service, logging.
+	SOCKET_PUBLIC = 6,
+};
+
+struct author {
+	__u32 kind;
+	__u32 flags;
+	__u64 origin;
+};
+
+struct service {
+	__u32 id;
+	__u32 flags;
+	// When it started: in seconds since 1970, to compare with file times,
+	// and in nanoseconds since boot, to tell startup from normal running.
+	__s64 started;
+	__u64 began;
+	__u64 powers;
+	__u32 reach;
+	__u32 doors;
+};
+
+struct inode_key {
+	__u64 inode;
+	__u32 device;
+	__u32 pad;
+};
+
+// What a service does while starting, and what the runtime runs inside it on
+// request, are habits of their own. A startup script must not make a shell
+// normal for the days that follow.
+#define HABIT_STARTUP (1U << 30)
+#define HABIT_VIA_RUNTIME (1U << 31)
+
+struct program_key {
+	__u32 service;
+	char path[KEY_PATH_LEN];
+};
+
+struct step {
+	__u32 pid;
+	__u32 uid;
+	char program[PROGRAM_LEN];
+};
+
+struct fact {
+	__u64 at;
+	struct author author;
+	__u64 group;
+	__u32 kind;
+	__u32 rule;
+	__u32 outcome;
+	__u32 class;
+	__u32 detail;
+	__u32 service;
+	__u32 pid;
+	__u32 uid;
+	__u32 login_uid;
+	__u32 session;
+	struct inode_key inode;
+	__u16 family;
+	__u16 port;
+	__u32 steps;
+	__u8 address[16];
+	struct step chain[STEPS];
+	char path[PATH_LEN];
+	char other[PATH_LEN];
+	char name[NAME_LEN];
+	char other_name[NAME_LEN];
+	char args[ARGS][ARG_LEN];
+};
+
+struct asker {
+	__u64 at;
+	struct author author;
+	__u32 pid;
+	__u32 class;
+	__u32 changes;
+	__u32 pad;
+	struct step chain[STEPS];
+};
+
+// How much one author has reported lately, and how much was left out.
+struct budget {
+	__u64 since;
+	__u64 used;
+	__u64 skipped;
+};
+
+#endif

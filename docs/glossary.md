@@ -10,6 +10,8 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Stranger**: the author of a login whose key the owner has not approved, or whose approved key came from a place nobody has confirmed. *Avoid:* attacker, unknown user.
 
+**Robot**: a login that is not a person: a tunnel, a backup, Vigil's own link. It is approved by its key and has habits like a service. *Avoid:* machine user, bot, system account.
+
 **Service**: a systemd unit or a container that runs on the host. *Avoid:* app, workload, process group.
 
 **Deployer**: a service the owner allows to change containers, such as a pipeline worker. *Avoid:* CI, runner.
