@@ -150,6 +150,7 @@ func (w *world) start() *world {
 	w.must(err)
 	w.sensor = sensor
 	w.must(sensor.Start(context.Background()))
+	w.must(sensor.LookAround(context.Background()))
 	return w
 }
 

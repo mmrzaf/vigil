@@ -238,7 +238,7 @@ func (s *Sensor) holder(ctx context.Context, p scan.Port) (fact.Author, []fact.S
 	if err != nil {
 		return fact.Author{Kind: fact.Unknown}, nil
 	}
-	return s.authorOf(ctx, author), []fact.Step{{PID: uint32(p.PID), Program: p.Program}}
+	return s.authorOf(ctx, author, ""), []fact.Step{{PID: uint32(p.PID), Program: p.Program}}
 }
 
 // publisher finds the container that publishes a port. When Docker starts

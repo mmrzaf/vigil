@@ -342,6 +342,32 @@ func TestHabitsReachTheKernel(t *testing.T) {
 	}
 }
 
+// programsOf counts the programs a service may start.
+func (w *world) programsOf(name string) int {
+	number, count := w.sensor.number(name), 0
+	for key := range w.kernel.programs {
+		if key.Service&^(kernel.HabitStartup|kernel.HabitViaRuntime) == number {
+			count++
+		}
+	}
+	return count
+}
+
+// The SSH server hands every connection to a program of its own. Before this
+// was built in, arming a host would have kept everybody out.
+func TestAnArmedHostLetsTheSSHServerWork(t *testing.T) {
+	w := newWorld(t).start()
+	for _, name := range []string{"/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"} {
+		key, _ := kernel.NewProgramKey(w.sensor.number("ssh"), name)
+		if accepted, ok := w.kernel.programs[key]; !ok || accepted&kernel.ProgramOnNetwork == 0 {
+			t.Errorf("the SSH server may not start %s for a connection", name)
+		}
+	}
+	if w.kernel.services[w.service("ssh").Origin].Reach&(1<<kernel.SocketVigil) == 0 {
+		t.Error("the login helper cannot reach the sensor")
+	}
+}
+
 func TestABreakInIsNeverLearned(t *testing.T) {
 	w := newWorld(t).start()
 	shop := w.service("shop")
@@ -349,8 +375,8 @@ func TestABreakInIsNeverLearned(t *testing.T) {
 	shell.Rule = kernel.RuleShell
 	w.saw(shell)
 	w.saw(program(shop, "/tmp/x", kernel.ProgramNew|kernel.ProgramInMemory, kernel.OutcomeWouldRefuse))
-	if len(w.kernel.programs) != 0 {
-		t.Errorf("learned %v", w.kernel.programs)
+	if n := w.programsOf("shop"); n != 0 {
+		t.Errorf("learned %d programs", n)
 	}
 	for _, f := range w.of(fact.ProgramStarted) {
 		if judge.Of(f).Verdict != judge.Page {
@@ -391,8 +417,8 @@ func TestArmingAndLearningEnd(t *testing.T) {
 	}
 	w.now = w.now.Add(48 * time.Hour)
 	w.saw(program(shop, "/usr/bin/id", kernel.ProgramNew, kernel.OutcomeRefused))
-	if len(w.kernel.programs) != 1 {
-		t.Errorf("an armed service learned: %d programs", len(w.kernel.programs))
+	if n := w.programsOf("shop"); n != 1 {
+		t.Errorf("an armed service learned: %d programs", n)
 	}
 	w.answer(answer.Answer{Kind: answer.AllowHabit, Host: "web-1", Service: "shop", Habit: "program:/usr/bin/id"})
 	key, _ := kernel.NewProgramKey(w.sensor.number("shop"), "/usr/bin/id")
@@ -402,8 +428,8 @@ func TestArmingAndLearningEnd(t *testing.T) {
 	w.stop()
 	w.kernel.rules, w.kernel.programs = map[kernel.Rule]kernel.Mode{}, nil
 	w.start()
-	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed || len(w.kernel.programs) != 4 {
-		t.Errorf("after a restart: rule %d, %d programs", w.kernel.rules[kernel.RuleShell], len(w.kernel.programs))
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed || w.programsOf("shop") != 4 {
+		t.Errorf("after a restart: rule %d, %d programs", w.kernel.rules[kernel.RuleShell], w.programsOf("shop"))
 	}
 }
 

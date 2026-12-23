@@ -42,6 +42,13 @@ func TestVersions(t *testing.T) {
 		t.Errorf("a version has mode %v, %v", info.Mode(), err)
 	}
 
+	if err := os.WriteFile(name, []byte("on"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Version(digest("one")); !errors.Is(err, ErrNotKept) {
+		t.Errorf("a version cut short by a crash gives %v", err)
+	}
+
 	removed, err := s.Prune(time.Now().Add(time.Hour), map[string]bool{digest("two"): true})
 	if err != nil || removed != 1 {
 		t.Errorf("removed %d, %v", removed, err)

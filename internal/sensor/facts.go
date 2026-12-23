@@ -16,7 +16,7 @@ import (
 // OnFact handles a report from the kernel.
 func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
 	f := fact.Fact{
-		Outcome: outcomes[k.Outcome], Rule: ruleNames[k.Rule], Author: s.authorOf(ctx, k.Author), Steps: steps(k.Steps),
+		Outcome: outcomes[k.Outcome], Rule: ruleNames[k.Rule], Author: s.authorOf(ctx, k.Author, k.GroupName), Steps: steps(k.Steps),
 	}
 	if f.Outcome == "" {
 		f.Outcome = fact.Seen
@@ -55,7 +55,9 @@ func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
 		s.Log.Warn("the kernel reported something unknown", "kind", uint32(k.Kind))
 		return
 	}
-	s.observe(ctx, k, f)
+	if s.observe(ctx, k, f) == habit.NowLearned {
+		return
+	}
 	s.recordOnce(repeatKey(f), f)
 }
 
@@ -79,11 +81,12 @@ func orElse(text, other string) string {
 }
 
 // observe learns from what a service does, and tells the kernel when
-// something became a habit.
-func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) {
+// something became a habit. What was learned is written down as that, and not
+// a second time as what happened.
+func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.News {
 	h, ok := habit.Of(f)
 	if !ok {
-		return
+		return habit.Nothing
 	}
 	name := s.habitName(f.Author)
 	f.Author.Name = name
@@ -96,25 +99,26 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) {
 		news = habit.NowLearned
 	}
 	if news == habit.Nothing {
-		return
+		return news
 	}
 	s.dirty = true
 	s.recordHabit(f.Author, h, news)
 	if news != habit.NowLearned {
-		return
+		return news
 	}
 	if h.Kind == habit.Program {
 		if key, ok := s.programKey(name, h); ok {
 			use := s.state.Ledger.Services[name].Uses[h.String()]
 			s.try("teach the kernel a program", s.Kernel.AllowProgram(key, accepted(use)))
 		}
-		return
+		return news
 	}
 	if s.running[k.Author.Origin] != nil {
 		s.try("teach the kernel a habit", s.pushService(k.Author.Origin))
-		return
+		return news
 	}
 	s.try("teach the kernel a habit", s.pushServices())
+	return news
 }
 
 // recordHabit writes down what a service learned, or what waits for the
@@ -184,14 +188,18 @@ func (s *Sensor) onProgram(k kernel.Fact, f fact.Fact) {
 	if f.Author.Kind == fact.System {
 		return
 	}
-	s.observe(context.Background(), k, f)
+	news := s.observe(context.Background(), k, f)
 	// A command somebody ran in a container is theirs, not the container's.
 	if f.Program.Has(fact.OnRequest) {
 		if asker, found := s.askerAt(k.At, 5*time.Second); found {
 			f.Author = asker
+			s.recordOnce(repeatKey(f), f)
+			return
 		}
 	}
-	s.recordOnce(repeatKey(f), f)
+	if news != habit.NowLearned {
+		s.recordOnce(repeatKey(f), f)
+	}
 }
 
 // signals by number, as they are on every Linux system Vigil runs on.
@@ -225,7 +233,7 @@ func (s *Sensor) askerAt(at, within time.Duration) (fact.Author, bool) {
 	if len(found) == 0 {
 		return fact.Author{}, false
 	}
-	author := s.authorOf(context.Background(), found[0].Author)
+	author := s.authorOf(context.Background(), found[0].Author, "")
 	author.Via = "docker"
 	author.Probably = len(found) > 1
 	return author, true

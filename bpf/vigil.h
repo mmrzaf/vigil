@@ -196,6 +196,8 @@ struct fact {
 	char other[PATH_LEN];
 	char name[NAME_LEN];
 	char other_name[NAME_LEN];
+	// The control group's name, which outlives the group in this report.
+	char group_name[NAME_LEN];
 	char args[ARGS][ARG_LEN];
 };
 

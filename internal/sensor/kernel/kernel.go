@@ -112,6 +112,23 @@ func Load() (*Kernel, error) {
 	return k, nil
 }
 
+// Attach opens the maps of a kernel part that is already running, to look at
+// it from beside the sensor.
+func Attach() (*Kernel, error) {
+	spec, err := loadSpec()
+	if err != nil {
+		return nil, err
+	}
+	kept, err := pinnedMaps(spec, filepath.Join(PinFolder, "maps"))
+	if err != nil {
+		return nil, err
+	}
+	if kept["tasks"] == nil {
+		return nil, errors.New("Vigil is not in the kernel") //nolint:staticcheck // A name.
+	}
+	return &Kernel{collection: &ebpf.Collection{Maps: kept}}, nil
+}
+
 func (k *Kernel) start(kept map[string]*ebpf.Map, mapFolder, linkFolder string) error {
 	for name, m := range k.collection.Maps {
 		if strings.HasPrefix(name, ".") || kept[name] != nil {

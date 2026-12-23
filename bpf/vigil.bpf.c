@@ -41,6 +41,8 @@ char LICENSE[] SEC("license") = "Dual MIT/GPL";
 #define CGROUP2_MAGIC 0x63677270
 #define PROC_MAGIC 0x9fa0
 #define SYSFS_MAGIC 0x62656572
+#define ANON_INODE_MAGIC 0x09041934
+#define PID_FS_MAGIC 0x50494446
 
 #define MINORBITS 20
 #define PTS_MAJOR 136
@@ -443,6 +445,8 @@ static __noinline struct fact *start_fact(const struct author *author, __u32 kin
 	fact->uid = (__u32)bpf_get_current_uid_gid();
 	fact->login_uid = BPF_CORE_READ(task, loginuid.val);
 	fact->session = task->sessionid;
+	bpf_probe_read_kernel_str(fact->group_name, sizeof(fact->group_name),
+				  BPF_CORE_READ(task, cgroups, dfl_cgrp, kn, name));
 	return fact;
 }
 
@@ -716,6 +720,14 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 		state->key.service |= HABIT_STARTUP;
 	bpf_probe_read_kernel_str(state->key.path, sizeof(state->key.path), state->text);
 	habit = bpf_map_lookup_elem(&programs, &state->key);
+	if (!habit) {
+		// Some programs are part of how every service starts.
+		__u32 number = state->key.service;
+
+		state->key.service = 0;
+		habit = bpf_map_lookup_elem(&programs, &state->key);
+		state->key.service = number;
+	}
 	if (habit)
 		allowed = *habit;
 	else
@@ -729,11 +741,13 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 		reasons |= PROGRAM_CHANGED;
 	if (is_on_network(task->files, 0) || is_on_network(task->files, 1)) {
 		reasons |= PROGRAM_ON_NETWORK;
-		if ((reasons & PROGRAM_NEW) || bpf_map_lookup_elem(&shells, name))
+		// Servers hand a connection to a program of their own, as sshd
+		// does. A shell on a connection is something else.
+		if (bpf_map_lookup_elem(&shells, name))
 			rule = RULE_SHELL;
 	}
 
-	if (rule != RULE_SHELL && !(reasons & ~allowed & ~PROGRAM_ON_NETWORK))
+	if (rule != RULE_SHELL && !(reasons & ~allowed))
 		return 0;
 	// What the runtime puts into a container on request was asked for by
 	// whoever may talk to the runtime. The sensor reports it with its asker.
@@ -883,6 +897,9 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 	__u32 class, outcome, rule = RULE_NONE, kind = FACT_DOOR;
 
 	current_author(&author);
+	// The sensor knows what it does itself.
+	if (author.flags & AUTHOR_VIGIL)
+		return 0;
 	// What replaces a file matters more than the folder it happens in.
 	class = to ? class_of_file(to_dentry, to_dir) : 0;
 	if (!class)
@@ -1003,6 +1020,8 @@ static __always_inline int change_file(__u32 op, const struct path *path, bool g
 	__u32 class, outcome, rule = RULE_NONE, kind = FACT_DOOR;
 
 	current_author(&author);
+	if (author.flags & AUTHOR_VIGIL)
+		return 0;
 	class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode));
 
 	if (is_restricted_stranger(&author)) {
@@ -1095,6 +1114,7 @@ static __always_inline int open_as_stranger(struct file *file, const struct auth
 	struct dentry *dentry = BPF_CORE_READ(file, f_path.dentry);
 	__u32 type = mode & S_IFMT;
 	__u32 outcome;
+	__u64 magic;
 
 	if (type == S_IFBLK) {
 		outcome = decide(RULE_STRANGER);
@@ -1116,6 +1136,10 @@ static __always_inline int open_as_stranger(struct file *file, const struct auth
 		return outcome ? report_open(file, author, FACT_READ, RULE_STRANGER, outcome, 0, 0) : 0;
 	}
 	if (type != S_IFREG)
+		return 0;
+	// Handles to things that are not files.
+	magic = BPF_CORE_READ(file, f_inode, i_sb, s_magic);
+	if (magic == ANON_INODE_MAGIC || magic == PID_FS_MAGIC)
 		return 0;
 	if (in_temporary(dentry))
 		return 0;
@@ -1146,7 +1170,7 @@ int BPF_PROG(on_open, struct file *file, int ret)
 	writes = file->f_mode & FMODE_WRITE;
 	current_author(&author);
 	// Reading is only ever restricted for strangers.
-	if (!writes && author.kind != AUTHOR_STRANGER)
+	if ((!writes && author.kind != AUTHOR_STRANGER) || (author.flags & AUTHOR_VIGIL))
 		return 0;
 
 	inode = file->f_inode;
@@ -1553,6 +1577,10 @@ static __always_inline int go_out(const void *address)
 		return 0;
 	}
 
+	// Looking up a name connects to port 0 of each address it finds, to see
+	// which can be reached. Nothing is sent.
+	if (!port)
+		return 0;
 	rule = author.kind == AUTHOR_STRANGER ? RULE_STRANGER : RULE_OUTBOUND;
 	outcome = service ? decide_habit(rule, service, true) : decide(rule);
 	if (!outcome)

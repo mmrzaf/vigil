@@ -432,12 +432,6 @@ func (s *Sensor) lookAround(ctx context.Context, first bool) error {
 		return err
 	}
 	s.settings = s.state.Settings
-	if err := s.pushSockets(); err != nil {
-		return err
-	}
-	if err := s.pushTemporary(); err != nil {
-		return err
-	}
 	if first {
 		s.state.Files = now
 		s.indexInodes()

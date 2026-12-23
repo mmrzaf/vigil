@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -104,6 +105,9 @@ func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 		r.container, r.name, r.started = &container, s.serviceName(container), container.Started
 	case groups.UserUnit:
 		r.name = fmt.Sprintf("%s (user %s)", group.Name, group.User)
+		if strings.HasSuffix(group.Path, ".service") && strings.Contains(path.Base(group.Path), "user@") || group.Name == "user manager" {
+			r.flags |= kernel.ServiceRuntime
+		}
 	case groups.Session:
 		// A session says nothing about who is in it. Its login does.
 		r.name = "session " + group.Name
@@ -137,8 +141,8 @@ func (s *Sensor) serviceName(c docker.Container) string {
 	return "job " + image
 }
 
-func (s *Sensor) startOf(path string) time.Time {
-	info, err := os.Stat(filepath.Join(s.GroupsFolder, path))
+func (s *Sensor) startOf(name string) time.Time {
+	info, err := os.Stat(filepath.Join(s.GroupsFolder, name))
 	if err != nil {
 		return s.Now()
 	}
@@ -197,6 +201,10 @@ func (s *Sensor) describe(name string, flags uint32, started time.Time) kernel.S
 	if flags&kernel.ServiceTrusted != 0 {
 		return service
 	}
+	// These have to talk to the sensor to do their work.
+	if isServer(name) || name == "vigil-node" {
+		service.Reach |= 1 << kernel.SocketVigil
+	}
 	known := s.state.Ledger.Services[name]
 	if known == nil {
 		service.Flags |= kernel.ServiceSettling
@@ -227,9 +235,33 @@ func (s *Sensor) describe(name string, flags uint32, started time.Time) kernel.S
 	return service
 }
 
+// everyones are programs that are part of how any service starts.
+var everyones = []string{"/usr/lib/systemd/systemd-executor", "/usr/sbin/unix_chkpwd"}
+
+// builtIn are programs without which nobody could log in. They do not have to
+// be learned, so that no mistake in learning can lock the owner out.
+var builtIn = map[string][]string{
+	"ssh":  {"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
+	"sshd": {"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
+}
+
 // programs returns every program habit in the kernel's form.
 func (s *Sensor) programs() map[kernel.ProgramKey]uint32 {
 	programs := map[kernel.ProgramKey]uint32{}
+	for _, name := range everyones {
+		if key, ok := kernel.NewProgramKey(0, name); ok {
+			programs[key] = 0
+		}
+	}
+	for unit, names := range builtIn {
+		for _, name := range names {
+			for _, phase := range []habit.Phase{habit.Running, habit.Startup} {
+				if key, ok := s.programKey(unit, habit.Habit{Kind: habit.Program, What: name, Phase: phase}); ok {
+					programs[key] = kernel.ProgramOnNetwork
+				}
+			}
+		}
+	}
 	for name, service := range s.state.Ledger.Services {
 		for text := range service.Uses {
 			h, err := habit.Parse(text)
@@ -259,7 +291,7 @@ func (s *Sensor) programKey(name string, h habit.Habit) (kernel.ProgramKey, bool
 // accepted returns the oddities the kernel should overlook for a program.
 func accepted(use *habit.Use) uint32 {
 	if use.State == habit.Allowed {
-		return kernel.ProgramInMemory | kernel.ProgramChanged
+		return kernel.ProgramInMemory | kernel.ProgramChanged | kernel.ProgramOnNetwork
 	}
 	var reasons uint32
 	for _, reason := range use.Accepted {
@@ -268,6 +300,8 @@ func accepted(use *habit.Use) uint32 {
 			reasons |= kernel.ProgramInMemory
 		case fact.NotInImage:
 			reasons |= kernel.ProgramChanged
+		case fact.OnNetwork:
+			reasons |= kernel.ProgramOnNetwork
 		}
 	}
 	return reasons
@@ -275,7 +309,10 @@ func accepted(use *habit.Use) uint32 {
 
 // authorOf names a process's author for people. The unidentified are strangers
 // until something says otherwise.
-func (s *Sensor) authorOf(ctx context.Context, a kernel.Author) fact.Author {
+//
+// group is the name of the author's control group, for one that ended before
+// it could be looked at.
+func (s *Sensor) authorOf(ctx context.Context, a kernel.Author, group string) fact.Author {
 	if a.Flags&kernel.AuthorVigil != 0 {
 		return vigil
 	}
@@ -293,7 +330,7 @@ func (s *Sensor) authorOf(ctx context.Context, a kernel.Author) fact.Author {
 		// It may have started a moment ago.
 		s.try("look at the control groups", s.refreshGroups(ctx))
 		if r = s.running[a.Origin]; r == nil {
-			return fact.Author{Kind: fact.Service, Name: "something that is gone", Origin: originName(a.Origin)}
+			r = s.identify(ctx, groups.Classify("/system.slice/"+group))
 		}
 	}
 	switch {

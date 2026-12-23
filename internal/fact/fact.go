@@ -309,6 +309,31 @@ type Package struct {
 	After  string `json:"after,omitempty"`
 }
 
+// Inventory is who can get into a host, as its sensor found it.
+type Inventory struct {
+	Keys       []HeldKey `json:"keys,omitempty"`
+	Accounts   []Held    `json:"accounts,omitempty"`
+	Ports      []Held    `json:"ports,omitempty"`
+	Containers []Held    `json:"containers,omitempty"`
+}
+
+// HeldKey is a key that opens an account.
+type HeldKey struct {
+	Account     string `json:"account"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
+	// Limited is the only program the key may run, when there is one.
+	Limited string `json:"limited,omitempty"`
+}
+
+// Held is something else that lets people in.
+type Held struct {
+	Name  string `json:"name"`
+	About string `json:"about,omitempty"`
+	// Odd says what is unusual about it.
+	Odd string `json:"odd,omitempty"`
+}
+
 // Fact is one entry in a host's journal.
 type Fact struct {
 	Kind    Kind    `json:"kind"`
@@ -325,6 +350,7 @@ type Fact struct {
 	Login     *Login     `json:"login,omitempty"`
 	Container *Container `json:"container,omitempty"`
 	Packages  []Package  `json:"packages,omitempty"`
+	Inventory *Inventory `json:"inventory,omitempty"`
 
 	// Power is the name of a capability or of a guarded kernel facility.
 	Power string `json:"power,omitempty"`
@@ -401,6 +427,17 @@ func (f *Fact) trim() {
 		cut(&p.Path)
 		for i := range p.Args {
 			cut(&p.Args[i])
+		}
+	}
+	if i := f.Inventory; i != nil {
+		i.Keys, i.Accounts, i.Ports, i.Containers = limit(i.Keys), limit(i.Accounts), limit(i.Ports), limit(i.Containers)
+		for k := range i.Keys {
+			cut(&i.Keys[k].Account, &i.Keys[k].Name, &i.Keys[k].Fingerprint, &i.Keys[k].Limited)
+		}
+		for _, list := range [][]Held{i.Accounts, i.Ports, i.Containers} {
+			for k := range list {
+				cut(&list[k].Name, &list[k].About, &list[k].Odd)
+			}
 		}
 	}
 	if l := f.Login; l != nil {

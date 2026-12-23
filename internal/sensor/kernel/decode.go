@@ -18,22 +18,24 @@ type Step struct {
 // Fact is one report from the kernel.
 type Fact struct {
 	// At is the time since boot.
-	At       time.Duration
-	Author   Author
-	Group    uint64
-	Kind     FactKind
-	Rule     Rule
-	Outcome  Outcome
-	Class    uint32
-	Detail   uint32
-	Service  uint32
-	PID      uint32
-	UID      uint32
-	LoginUID uint32
-	Session  uint32
-	Inode    InodeKey
-	Address  netip.AddrPort
-	Steps    []Step
+	At     time.Duration
+	Author Author
+	Group  uint64
+	// GroupName is the last part of the control group's path.
+	GroupName string
+	Kind      FactKind
+	Rule      Rule
+	Outcome   Outcome
+	Class     uint32
+	Detail    uint32
+	Service   uint32
+	PID       uint32
+	UID       uint32
+	LoginUID  uint32
+	Session   uint32
+	Inode     InodeKey
+	Address   netip.AddrPort
+	Steps     []Step
 	// Path is the file or folder acted on, and Name the entry in it, when the
 	// action was about a name in a folder. Other and OtherName are where it
 	// went.
@@ -63,6 +65,7 @@ func decodeFact(sample []byte) (Fact, error) {
 		At:        time.Duration(raw.At),
 		Author:    raw.Author,
 		Group:     raw.Group,
+		GroupName: text(raw.GroupName[:]),
 		Kind:      raw.Kind,
 		Rule:      raw.Rule,
 		Outcome:   raw.Outcome,

@@ -243,7 +243,7 @@ func DoorFor(doors []Door, name string) (Door, bool) {
 			best, found = d, true
 		}
 	}
-	if slices.Contains(ephemeral, name) {
+	if slices.Contains(ephemeral, name) || (best.Unwatched && best.Path != name) {
 		return Door{}, false
 	}
 	return best, found

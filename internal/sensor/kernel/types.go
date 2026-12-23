@@ -236,6 +236,7 @@ type rawFact struct {
 	Other     [pathLen]byte
 	Name      [nameLen]byte
 	OtherName [nameLen]byte
+	GroupName [nameLen]byte
 	Args      [args][argLen]byte
 }
 

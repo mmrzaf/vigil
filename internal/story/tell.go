@@ -70,7 +70,7 @@ func (s *Story) serviceTitle() string {
 		}
 		return happened
 	}
-	for _, code := range []string{"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "foreign-program", "new-port-of-service"} {
+	for _, code := range []string{"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "foreign-program", "program-on-network", "new-port-of-service"} {
 		if !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == code }) {
 			continue
 		}
@@ -85,6 +85,8 @@ func (s *Story) serviceTitle() string {
 			return pick(name+" was kept from controlling the host", name+" reached for control of the host")
 		case "foreign-program":
 			return pick("A foreign program in "+name+" was stopped", "A foreign program runs in "+name)
+		case "program-on-network":
+			return pick(name+" was kept from handing out a connection", name+" handed a connection to an unusual program")
 		case "new-port-of-service":
 			return pick(name+" was kept from opening a port", name+" opened a new port to the internet")
 		}

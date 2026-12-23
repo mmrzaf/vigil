@@ -61,6 +61,9 @@ type Door struct {
 	// Bulk marks folders with thousands of large files. Their entries are
 	// compared by what the file system says about them.
 	Bulk bool
+	// Unwatched marks a folder that is guarded and whose entries are not
+	// compared, because Vigil itself writes them all the time.
+	Unwatched bool
 }
 
 // fixedDoors are the same on every host. A path that does not exist yet is a
@@ -153,7 +156,8 @@ var fixedDoors = []Door{
 
 	{Path: "/etc/vigil", Class: fact.Self, Tree: true},
 	{Path: "/var/lib/vigil", Class: fact.Self, Folder: true},
-	{Path: "/var/lib/vigil/journal", Class: fact.Self, Folder: true},
+	{Path: "/var/lib/vigil/journal", Class: fact.Self, Folder: true, Unwatched: true},
+	{Path: "/var/lib/vigil/sensor", Class: fact.Self, Folder: true, Unwatched: true},
 	{Path: "/usr/bin/vigil", Class: fact.Self},
 
 	// Everything else in /etc is recorded, so that "who changed this" has an
@@ -188,7 +192,6 @@ var homeDoors = []Door{
 var ephemeral = []string{
 	"/etc/mtab", "/etc/resolv.conf", "/etc/adjtime", "/etc/ld.so.cache", "/etc/.pwd.lock",
 	"/etc/passwd-", "/etc/shadow-", "/etc/group-", "/etc/gshadow-", "/etc/subuid-", "/etc/subgid-",
-	"/var/lib/vigil/journal/head.json", "/var/lib/vigil/journal/head.json.new",
 }
 
 // Account is a local account.
@@ -351,7 +354,7 @@ func (h Host) walk(d Door, visit func(name string, info fs.FileInfo) error) erro
 	if err := visit(d.Path, info); err != nil {
 		return err
 	}
-	if !info.IsDir() || (!d.Folder && !d.Tree) {
+	if !info.IsDir() || (!d.Folder && !d.Tree) || d.Unwatched {
 		return nil
 	}
 	count := 0

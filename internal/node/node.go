@@ -56,6 +56,7 @@ type Node struct {
 	digests       map[string]bool
 	silences      map[string]*silence
 	proven        map[identity.ID]bool
+	noted         time.Time
 	digestDay     string
 	digestSeen    time.Time
 	digestTries   int

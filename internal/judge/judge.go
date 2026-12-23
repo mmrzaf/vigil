@@ -121,6 +121,9 @@ var Table = []Line{
 		return serving(f) && f.Kind == fact.ProgramStarted && broke(f) && f.Program != nil &&
 			(f.Program.Has(fact.InMemory) || f.Program.Has(fact.NotInImage))
 	}},
+	{"program-on-network", Page, "The service handed a connection to a program it does not normally use for that.", func(f fact.Fact) bool {
+		return serving(f) && f.Kind == fact.ProgramStarted && broke(f) && f.Program != nil && f.Program.Has(fact.OnNetwork)
+	}},
 	{"service-changed-door", Page, "A service went for something that decides who gets in or what runs.", func(f fact.Fact) bool {
 		return serving(f) && f.Kind == fact.DoorChanged && broke(f)
 	}},

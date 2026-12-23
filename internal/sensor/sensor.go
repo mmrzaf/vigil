@@ -112,6 +112,8 @@ type Sensor struct {
 	dropped  uint64
 	skipped  map[uint64]uint64
 	due      map[string]time.Time
+	// first is set on the day the sensor comes to this host.
+	first bool
 	// lifted is until when a recovery code keeps every rule from refusing.
 	lifted time.Time
 }
@@ -199,14 +201,14 @@ const firstDay = 24 * time.Hour
 
 func (s *Sensor) isFirstDay() bool { return s.Now().Sub(s.state.Since) < firstDay }
 
-// Start brings the kernel up to date and finds out what happened while the
-// sensor was away.
+// Start brings the kernel up to date. When it returns, logins are labelled
+// and the rules count. LookAround is due next.
 func (s *Sensor) Start(ctx context.Context) error {
 	if err := s.Kernel.SetAuthor(os.Getpid(), kernel.Author{Kind: kernel.AuthorSystem, Flags: kernel.AuthorVigil}); err != nil {
 		return err
 	}
-	first := s.state.Since.IsZero()
-	if first {
+	s.first = s.state.Since.IsZero()
+	if s.first {
 		s.state.Since = s.Now()
 	}
 	if err := s.Kernel.SetShells(shells); err != nil {
@@ -218,22 +220,46 @@ func (s *Sensor) Start(ctx context.Context) error {
 	if err := s.refreshGroups(ctx); err != nil {
 		return err
 	}
-	if err := s.restoreLogins(ctx, first); err != nil {
+	if err := s.restoreLogins(ctx, s.first); err != nil {
 		return err
 	}
 	if err := s.Kernel.LabelRunning(); err != nil {
 		return err
 	}
-	if err := s.lookAround(ctx, first); err != nil {
+	if err := s.pushSockets(); err != nil {
 		return err
 	}
+	if err := s.pushTemporary(); err != nil {
+		return err
+	}
+	// The doors as they were known, until they have been looked at.
+	if !s.first {
+		doors, err := s.Host.Doors(ctx, s.deployFolders())
+		if err != nil {
+			return err
+		}
+		s.doors = doors
+		s.indexInodes()
+		if err := s.pushDoors(); err != nil {
+			return err
+		}
+	}
 	if err := s.pushRules(); err != nil {
+		return err
+	}
+	return s.Kernel.Beat()
+}
+
+// LookAround finds out what happened while the sensor was away. The first
+// time it takes stock of the whole host.
+func (s *Sensor) LookAround(ctx context.Context) error {
+	if err := s.lookAround(ctx, s.first); err != nil {
 		return err
 	}
 	if err := s.Kernel.Beat(); err != nil {
 		return err
 	}
-	if !first {
+	if !s.first {
 		s.record(fact.Fact{Kind: fact.SensorStarted, Author: vigil, Outcome: fact.Seen})
 	}
 	s.catchUp(ctx)

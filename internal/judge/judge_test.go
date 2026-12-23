@@ -91,6 +91,7 @@ func TestTheTable(t *testing.T) {
 		"a new program when armed":           {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NewProgram), Notice, "new-behavior-refused"},
 		"a program from memory":              {program(fact.Service, fact.WouldRefuse, fact.RuleProgram, fact.NewProgram, fact.InMemory), Page, "foreign-program"},
 		"a program copied into a container":  {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NotInImage), Page, "foreign-program"},
+		"a copied shell on the network":      {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NewProgram, fact.OnNetwork), Page, "program-on-network"},
 		"a service writes a unit":            {door(fact.Service, fact.Units, fact.Refused), Page, "service-changed-door"},
 		"certbot does what it does":          {door(fact.Service, fact.Units, fact.Seen), Quiet, "ordinary"},
 		"a service reaches Docker":           {reach(fact.Service, fact.Docker, fact.WouldRefuse), Page, "service-wants-control"},

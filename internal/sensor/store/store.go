@@ -3,6 +3,7 @@
 package store
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -48,7 +49,13 @@ func (s *Store) Keep(digest string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 		return fmt.Errorf("keep a version: %w", err)
 	}
-	if err := journal.WriteFile(name, content, 0o600); err != nil {
+	// Not flushed: there are thousands on the first day, and a version that
+	// a power cut left incomplete is found out when it is read.
+	temporary := name + ".new"
+	if err := os.WriteFile(temporary, content, 0o600); err != nil {
+		return fmt.Errorf("keep a version: %w", err)
+	}
+	if err := os.Rename(temporary, name); err != nil {
 		return fmt.Errorf("keep a version: %w", err)
 	}
 	return nil
@@ -73,6 +80,9 @@ func (s *Store) Version(digest string) ([]byte, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read a kept version: %w", err)
+	}
+	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != digest {
+		return nil, ErrNotKept
 	}
 	return content, nil
 }

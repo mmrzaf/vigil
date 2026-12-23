@@ -45,8 +45,6 @@ type Arrival struct {
 	Address string
 	// Auth is how the login was proven, in the SSH server's words.
 	Auth string
-	// Leaving is set at the end of the session.
-	Leaving bool
 }
 
 // loginBit keeps the numbers of logins apart from those of control groups.
@@ -57,14 +55,6 @@ func (s *Sensor) Arrive(ctx context.Context, a Arrival) error {
 	leader, err := s.leaderOf(ctx, a.Helper)
 	if err != nil {
 		return err
-	}
-	if a.Leaving {
-		for origin, l := range s.state.Logins {
-			if l.Leader == leader {
-				s.endLogin(origin, l)
-			}
-		}
-		return nil
 	}
 	method, key := sshd.Methods(a.Auth)
 	_, err = s.admit(leader, fact.Login{User: a.User, Address: a.Address, Method: method, Key: key}, nil)

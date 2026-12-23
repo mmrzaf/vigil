@@ -308,6 +308,8 @@ func (s *Sensor) undo(_ context.Context, a answer.Answer) {
 			continue
 		}
 		restored = append(restored, name)
+		// The kernel does not report what the sensor does.
+		s.touch(name, fact.Fact{Author: vigil, Outcome: fact.Seen})
 	}
 	text := fmt.Sprintf("put back %s", list(restored))
 	if len(left) > 0 {

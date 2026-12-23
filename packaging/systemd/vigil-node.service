@@ -1,0 +1,55 @@
+[Unit]
+Description=Vigil node: copies journals between hosts and tells the owner
+Documentation=https://github.com/mmrzaf/vigil
+ConditionPathExists=/etc/vigil/vigil.toml
+Wants=network-online.target
+After=network-online.target vigil-sensor.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/vigil node
+User=vigil
+Group=vigil
+Restart=always
+RestartSec=5
+EnvironmentFile=-/etc/vigil/env
+Environment=HOME=/var/lib/vigil/node
+RuntimeDirectory=vigil-node
+RuntimeDirectoryMode=0750
+UMask=0027
+
+MemoryHigh=96M
+MemoryMax=192M
+TasksMax=64
+
+# It talks to the internet, so it can do nothing else.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vigil/node
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

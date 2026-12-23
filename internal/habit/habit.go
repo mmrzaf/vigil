@@ -116,14 +116,19 @@ func Of(f fact.Fact) (Habit, bool) {
 func Ordinary(f fact.Fact) bool {
 	switch f.Kind {
 	case fact.ProgramStarted:
-		return f.Rule != fact.RuleShell && f.Program != nil &&
-			!f.Program.Has(fact.InMemory) && !f.Program.Has(fact.NotInImage)
+		return f.Rule != fact.RuleShell && f.Program != nil && !slices.ContainsFunc(f.Program.Reasons, IsOdd)
 	case fact.WentOut, fact.PortOpened:
 		return true
 	case fact.SocketReached:
 		return f.Socket != nil && f.Socket.Class == fact.Bus
 	}
 	return false
+}
+
+// IsOdd reports whether something about a program start does not come with
+// being used to the program.
+func IsOdd(reason fact.Reason) bool {
+	return reason == fact.InMemory || reason == fact.NotInImage || reason == fact.OnNetwork
 }
 
 // Suspicious reports whether an action is how a break-in looks. It never
@@ -227,7 +232,7 @@ func (l *Ledger) Observe(f fact.Fact, at time.Time, learning bool) News {
 	var odd []fact.Reason
 	if f.Program != nil {
 		for _, reason := range f.Program.Reasons {
-			if reason == fact.InMemory || reason == fact.NotInImage {
+			if IsOdd(reason) {
 				odd = append(odd, reason)
 			}
 		}

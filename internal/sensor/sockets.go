@@ -33,7 +33,6 @@ type LoginRequest struct {
 	User    string `json:"user"`
 	Address string `json:"address"`
 	Auth    string `json:"auth"`
-	Leaving bool   `json:"leaving,omitempty"`
 }
 
 // AnswerRequest is what the node sends: entries of the owner's journal, or
@@ -145,7 +144,7 @@ func (s *Sensor) OnLogin(ctx context.Context) func(int, io.Reader) any {
 		}
 		var err error
 		if waiting := s.Do(ctx, func() {
-			err = s.Arrive(ctx, Arrival{Helper: pid, User: r.User, Address: r.Address, Auth: r.Auth, Leaving: r.Leaving})
+			err = s.Arrive(ctx, Arrival{Helper: pid, User: r.User, Address: r.Address, Auth: r.Auth})
 			if err != nil {
 				s.Log.Error("cannot label a login", "user", r.User, "error", err)
 			}

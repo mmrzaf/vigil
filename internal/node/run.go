@@ -21,6 +21,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/link"
 	"github.com/mmrzaf/vigil/internal/node/store"
+	"github.com/mmrzaf/vigil/internal/view"
 )
 
 // Around is what surrounds a node on its machine.
@@ -97,6 +98,9 @@ func (n *Node) thinkOn(ctx context.Context) error {
 			}
 			n.Log.Error("cannot go over the journals", "error", err)
 		}
+		if err := n.noteStatus(ctx); err != nil && ctx.Err() == nil {
+			n.Log.Error("cannot note how things are", "error", err)
+		}
 		if n.Now().Sub(pruned) > 24*time.Hour {
 			pruned = n.Now()
 			before := n.Now().Add(-n.Config.Keep)
@@ -115,6 +119,25 @@ func (n *Node) thinkOn(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
+}
+
+// noteStatus leaves a note about the hosts for the owner's commands and the
+// screen, which read the store and do not talk to the node.
+func (n *Node) noteStatus(ctx context.Context) error {
+	if n.Now().Sub(n.noted) < 3*time.Second {
+		return nil
+	}
+	n.noted = n.Now()
+	status := view.NodeStatus{At: n.Now(), Hosts: map[string]view.Heard{}}
+	links := n.Links()
+	for name, host := range n.Book().Hosts {
+		heard := view.Heard{Linked: links[name].Up || host.Node == n.id, Error: links[name].Error}
+		if posted, ok := n.board.Latest(host.Sensor); ok {
+			heard.At, heard.Stopping = posted.Arrived, posted.Statement.Stopping
+		}
+		status.Hosts[name] = heard
+	}
+	return n.Store.SetNote(ctx, view.StatusNote, status)
 }
 
 func pause(ctx context.Context, d time.Duration) bool {
