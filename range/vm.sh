@@ -12,7 +12,7 @@ set -eu
 lab=${VIGIL_LAB:-$HOME/.cache/vigil-lab}
 port=${VIGIL_VM_PORT:-22722}
 memory=${VIGIL_VM_MEMORY:-1024}
-run=$lab/run
+run=${VIGIL_RUN:-$lab/run}
 image=$lab/debian-13-generic-amd64.qcow2
 ready=$lab/ready.qcow2
 key=$lab/key
@@ -44,7 +44,7 @@ boot() {
     fi
     qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m "$memory" -display none \
         -L "$LAB_TOOLS/usr/share/seabios" -L "$LAB_TOOLS/usr/share/qemu" \
-        -drive "file=$disk,if=virtio,discard=unmap" -drive "file=$run/seed.iso,if=virtio,format=raw,readonly=on" \
+        -drive "file=$disk,if=virtio,discard=unmap" -drive "file=$lab/seed.iso,if=virtio,format=raw,readonly=on" \
         -netdev "user,id=net,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=net,romfile= \
         -device virtio-rng-pci -serial "file:$run/console.log" -daemonize -pidfile "$run/pid"
     tries=0
@@ -60,7 +60,7 @@ boot() {
 
 seed() {
     [ -e "$key" ] || env -u LD_LIBRARY_PATH ssh-keygen -q -t ed25519 -N '' -C range -f "$key"
-    cat >"$run/user-data" <<END
+    cat >"$lab/user-data" <<END
 #cloud-config
 hostname: web-1
 disable_root: false
@@ -74,8 +74,8 @@ users:
     sudo: "ALL=(ALL) NOPASSWD:ALL"
     ssh_authorized_keys: ["$(cat "$key.pub")"]
 END
-    printf 'instance-id: range\n' >"$run/meta-data"
-    cloud-localds "$run/seed.iso" "$run/user-data" "$run/meta-data"
+    printf 'instance-id: range\n' >"$lab/meta-data"
+    cloud-localds "$lab/seed.iso" "$lab/user-data" "$lab/meta-data"
 }
 
 stop() {
@@ -102,7 +102,7 @@ if [ -n "$proxy" ]; then printf 'Acquire::http::Proxy "$proxy";\nAcquire::https:
 cloud-init status --wait >/dev/null || true
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -qq -y --no-install-recommends docker.io docker-cli docker-compose cron at busybox-static netcat-openbsd socat gcc libc6-dev >/dev/null
+apt-get install -qq -y --no-install-recommends docker.io docker-cli docker-compose cron at logrotate busybox-static netcat-openbsd socat gcc libc6-dev >/dev/null
 systemctl disable --now apt-daily.timer apt-daily-upgrade.timer
 touch /etc/cloud/cloud-init.disabled
 apt-get clean

@@ -42,6 +42,17 @@ func main() {
 		conn.Close()
 		fmt.Fprintln(w, "ok")
 	})
+	http.HandleFunc("/copy", func(w http.ResponseWriter, r *http.Request) {
+		content, err := os.ReadFile(r.URL.Query().Get("from"))
+		if err == nil {
+			err = os.WriteFile(r.URL.Query().Get("to"), content, 0o755)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		fmt.Fprintln(w, "ok")
+	})
 	http.HandleFunc("/write", func(w http.ResponseWriter, r *http.Request) {
 		if err := os.WriteFile(r.URL.Query().Get("path"), []byte(r.URL.Query().Get("text")), 0o755); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)

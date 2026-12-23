@@ -1,6 +1,7 @@
 // Command probe looks at Vigil's kernel part from the attack range.
 //
 //	probe load         load the programs, print facts, keep the rules alive
+//	probe weigh        print how hard each program is to verify
 //	probe author PID   print who a process acts for
 //	probe rule N MODE  set a rule: 0 off, 1 rehearsing, 2 armed
 package main
@@ -29,6 +30,15 @@ func run(args []string) error {
 	switch args[0] {
 	case "load":
 		return load()
+	case "weigh":
+		weights, err := kernel.Weigh()
+		if err != nil {
+			return err
+		}
+		for name, weight := range weights {
+			fmt.Printf("%-20s %s\n", name, weight)
+		}
+		return nil
 	case "author", "rule":
 		k, err := kernel.Attach()
 		if err != nil {

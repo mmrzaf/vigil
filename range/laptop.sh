@@ -8,7 +8,7 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 lab=${VIGIL_LAB:-$HOME/.cache/vigil-lab}
-home=$lab/laptop
+home=${VIGIL_RUN:-$lab/run}/laptop
 export XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data"
 
 stop() {
