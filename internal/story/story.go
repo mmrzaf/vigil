@@ -192,14 +192,19 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	}
 	s.settle()
 
+	// A sensor holds back what repeats and sends the count later.
+	times := 1
+	if f.Count > 0 && f.Kind != fact.LoginsFailed && f.Kind != fact.SensorBlind {
+		times = f.Count
+	}
 	same := signature(f)
 	for i := range s.Moments {
 		if signature(s.Moments[i].Fact) == same {
-			s.Moments[i].Times++
+			s.Moments[i].Times += times
 			return
 		}
 	}
-	moment := Moment{Seq: seq, At: at, Fact: f, Verdict: judgement.Verdict, Times: 1}
+	moment := Moment{Seq: seq, At: at, Fact: f, Verdict: judgement.Verdict, Times: times}
 	if len(s.Moments) < maxMoments {
 		s.Moments = append(s.Moments, moment)
 		return

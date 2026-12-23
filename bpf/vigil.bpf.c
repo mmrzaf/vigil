@@ -572,9 +572,6 @@ int relabel_origin(struct bpf_iter__task *ctx)
 	if (!state || state->author.origin != order->from ||
 	    (state->author.kind == order->to.kind && state->author.origin == order->to.origin))
 		return 0;
-	// Only logins change hands. A service is what its control group is.
-	if (state->author.kind == AUTHOR_SERVICE && !(state->author.flags & AUTHOR_FIXED))
-		return 0;
 	state->author = order->to;
 	__sync_fetch_and_add(&order->changed, 1);
 	return 0;

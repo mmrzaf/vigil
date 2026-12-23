@@ -79,6 +79,9 @@ var Table = []Line{
 	{"stranger-login", Page, "The login did not use an approved key.", func(f fact.Fact) bool {
 		return f.Kind == fact.LoginStarted && f.Author.Kind == fact.Stranger
 	}},
+	{"already-there", Notice, "Someone was logged in before Vigil could tell who.", func(f fact.Fact) bool {
+		return f.Kind == fact.LoginStarted && f.Login != nil && f.Login.Why == fact.BeforeVigil
+	}},
 	{"recovery-used", Notice, "The recovery code was used.", func(f fact.Fact) bool {
 		return f.Kind == fact.LoginStarted && f.Login != nil && f.Login.Why == fact.RecoveryCode
 	}},
@@ -159,14 +162,15 @@ var Table = []Line{
 		return f.Kind == fact.DoorChanged && f.Door != nil && f.Door.Class == fact.LoginRule &&
 			slices.ContainsFunc(f.Door.Details, func(d fact.Detail) bool { return d.What == fact.WeakerDetail })
 	}},
-	{"new-public-port", Notice, "A port was opened to the internet.", func(f fact.Fact) bool {
-		return f.Kind == fact.PortOpened && public(f) && !serving(f)
-	}},
 	{"new-port-of-service", Page, "A service opened a port to the internet that it did not have before.", func(f fact.Fact) bool {
 		return serving(f) && f.Kind == fact.PortOpened && public(f) && broke(f)
 	}},
+	{"new-public-port", Notice, "A port was opened to the internet.", func(f fact.Fact) bool {
+		// A deployer opens ports for the containers it starts.
+		return f.Kind == fact.PortOpened && public(f) && (!serving(f) || f.Author.Via != "")
+	}},
 	{"container-as-root", Notice, "A container was given control of the host.", func(f fact.Fact) bool {
-		return f.Kind == fact.ContainerStarted && f.Container != nil && len(f.Container.Access) > 0 && f.Container.Previous != f.Container.ImageID
+		return f.Kind == fact.ContainerStarted && f.Container != nil && len(f.Container.Gained) > 0
 	}},
 }
 

@@ -31,7 +31,7 @@ func TestTheTable(t *testing.T) {
 	}
 	container := func(who fact.AuthorKind, access ...string) fact.Fact {
 		return fact.Fact{Kind: fact.ContainerStarted, Author: author(who),
-			Container: &fact.Container{Name: "shop", ImageID: "two", Previous: "one", Access: access}}
+			Container: &fact.Container{Name: "shop", ImageID: "two", Previous: "one", Access: access, Gained: access}}
 	}
 	power := func(who fact.AuthorKind, name string, outcome fact.Outcome) fact.Fact {
 		return fact.Fact{Kind: fact.PowerUsed, Author: author(who), Outcome: outcome, Power: name}
@@ -61,7 +61,10 @@ func TestTheTable(t *testing.T) {
 		"owner opens a private port":          {port(fact.Owner, false, fact.Seen), Quiet, "ordinary"},
 		"a robot logs in":                     {login(fact.Robot, fact.RobotKey, 0), Quiet, "ordinary"},
 		"the console":                         {login(fact.Owner, fact.Console, 0), Quiet, "ordinary"},
-		"the recovery code":                   {login(fact.Owner, fact.RecoveryCode, 0), Notice, "recovery-used"},
+		"logged in before Vigil came":         {login(fact.Owner, fact.BeforeVigil, 0), Notice, "already-there"},
+		"a deploy opens a public port": {fact.Fact{Kind: fact.PortOpened, Outcome: fact.Seen,
+			Author: fact.Author{Kind: fact.Service, Name: "pipeline", Via: "docker"}, Network: &fact.Network{Port: 80, Public: true}}, Notice, "new-public-port"},
+		"the recovery code": {login(fact.Owner, fact.RecoveryCode, 0), Notice, "recovery-used"},
 
 		// Logins of strangers.
 		"unknown key":                {login(fact.Stranger, fact.UnknownKey, 0), Page, "stranger-login"},

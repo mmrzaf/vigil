@@ -119,6 +119,8 @@ func phraseDoor(d *fact.Door) (done, attempt string) {
 		return "Created " + where, "create " + where
 	case fact.Removed:
 		return "Removed " + where, "remove " + where
+	case fact.Untouched:
+		return "Opened " + where + " for writing; it is as it was", "write to " + where
 	case fact.Moved:
 		return fmt.Sprintf("Moved %s to %s", show(d.From), where), fmt.Sprintf("move %s to %s", show(d.From), where)
 	}
@@ -163,6 +165,8 @@ func phraseDetail(d fact.Detail) string {
 		return verb + " a login setting: " + show(d.Name)
 	case fact.PreloadDetail:
 		return verb + " " + show(d.Name) + ", which is loaded into every program"
+	case fact.ModeDetail:
+		return "Changed the rights of " + show(d.Name) + extra(" to ", "")
 	case fact.ServiceAccount:
 		return verb + " service account " + show(d.Name) + extra(" (", ")")
 	case fact.GroupMember:
@@ -228,8 +232,8 @@ func phraseContainer(f fact.Fact) (done, attempt string) {
 	if c.Revision != "" {
 		done += " (revision " + show(short(c.Revision)) + ")"
 	}
-	if len(c.Access) > 0 {
-		done += ". It can control the host: " + show(strings.Join(c.Access, ", "))
+	if len(c.Gained) > 0 {
+		done += ". It can now control the host: " + show(strings.Join(c.Gained, ", "))
 	}
 	return done, "start container " + name
 }
@@ -286,6 +290,8 @@ func phraseLogin(f fact.Fact) string {
 		return "Logged in at the console as " + show(l.User)
 	case fact.RecoveryCode:
 		return "The recovery code was used by " + show(l.User)
+	case fact.BeforeVigil:
+		return show(l.User) + " was already logged in when Vigil was installed" + reasonIn(l.Address)
 	}
 	return "Logged in as " + show(l.User) + " from " + show(l.Address) + " with key " + quote(l.KeyName)
 }

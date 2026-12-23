@@ -126,6 +126,13 @@ func Ordinary(f fact.Fact) bool {
 	return false
 }
 
+// Suspicious reports whether an action is how a break-in looks. It never
+// becomes a habit without the owner's word, not even on the first day.
+func Suspicious(f fact.Fact) bool {
+	return f.Rule == fact.RuleShell || f.Rule == fact.RuleSelf ||
+		(f.Program != nil && (f.Program.Has(fact.InMemory) || f.Program.Has(fact.NotInImage)))
+}
+
 // State says how sure a habit is.
 type State string
 

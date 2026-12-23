@@ -1,0 +1,238 @@
+package sensor
+
+import (
+	"context"
+	"path"
+	"time"
+
+	"github.com/mmrzaf/vigil/internal/fact"
+	"github.com/mmrzaf/vigil/internal/habit"
+	"github.com/mmrzaf/vigil/internal/redact"
+	"github.com/mmrzaf/vigil/internal/sensor/groups"
+	"github.com/mmrzaf/vigil/internal/sensor/kernel"
+	"github.com/mmrzaf/vigil/internal/story"
+)
+
+// OnFact handles a report from the kernel.
+func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
+	f := fact.Fact{
+		Outcome: outcomes[k.Outcome], Rule: ruleNames[k.Rule], Author: s.authorOf(ctx, k.Author), Steps: steps(k.Steps),
+	}
+	if f.Outcome == "" {
+		f.Outcome = fact.Seen
+	}
+	switch k.Kind {
+	case kernel.FactDoor:
+		s.onDoor(k, f)
+		return
+	case kernel.FactListen:
+		s.onListen(k, f)
+		return
+	case kernel.FactProgram:
+		s.onProgram(k, f)
+		return
+	case kernel.FactReach:
+		f.Kind = fact.SocketReached
+		f.Socket = &fact.Socket{Class: socketClass(k.Class), Path: k.Name}
+	case kernel.FactOutbound:
+		f.Kind = fact.WentOut
+		f.Network = &fact.Network{Address: k.Address.Addr().String(), Port: k.Address.Port(), Protocol: "tcp"}
+	case kernel.FactPower:
+		f.Kind, f.Power = fact.PowerUsed, powerName(k.Detail)
+	case kernel.FactSignal:
+		f.Kind = fact.ProcessTouched
+		f.Target = &fact.Target{Program: orElse(k.Path, k.Name), Signal: signalName(k.Detail)}
+	case kernel.FactInspect:
+		f.Kind = fact.ProcessTouched
+		f.Target = &fact.Target{Program: orElse(k.Path, k.Name)}
+	case kernel.FactWrite:
+		f.Kind, f.Path = fact.FileWritten, path.Join(k.Path, k.Name)
+	case kernel.FactRead:
+		f.Kind, f.Path = fact.FileRead, k.Path
+	case kernel.FactNamespace:
+		f.Kind = fact.NamespaceMade
+	default:
+		s.Log.Warn("the kernel reported something unknown", "kind", uint32(k.Kind))
+		return
+	}
+	s.observe(ctx, k, f)
+	s.recordOnce(repeatKey(f), f)
+}
+
+func repeatKey(f fact.Fact) string {
+	return string(f.Kind) + "\x00" + string(f.Outcome) + "\x00" + f.Author.Name + "\x00" + f.Author.Origin + "\x00" + story.Say(f)
+}
+
+func steps(from []kernel.Step) []fact.Step {
+	list := make([]fact.Step, 0, len(from))
+	for _, step := range from {
+		list = append(list, fact.Step{PID: step.PID, UID: step.UID, Program: step.Program})
+	}
+	return list
+}
+
+func orElse(text, other string) string {
+	if text != "" {
+		return text
+	}
+	return other
+}
+
+// observe learns from what a service does, and tells the kernel when
+// something became a habit.
+func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) {
+	h, ok := habit.Of(f)
+	if !ok {
+		return
+	}
+	name := s.habitName(f.Author)
+	f.Author.Name = name
+	news := s.state.Ledger.Observe(f, s.Now(), !s.isArmed(ruleOf(h.Kind)))
+	// On the first day whatever a service needs is what it has always
+	// needed. The owner sees the list before arming.
+	if news == habit.NowWaiting && s.isFirstDay() && !habit.Suspicious(f) {
+		s.state.Ledger.Allow(name, h, s.Now())
+		s.state.Ledger.Services[name].Uses[h.String()].State = habit.Learned
+		news = habit.NowLearned
+	}
+	if news == habit.Nothing {
+		return
+	}
+	s.dirty = true
+	s.recordHabit(f.Author, h, news)
+	if news != habit.NowLearned {
+		return
+	}
+	if h.Kind == habit.Program {
+		if key, ok := s.programKey(name, h); ok {
+			use := s.state.Ledger.Services[name].Uses[h.String()]
+			s.try("teach the kernel a program", s.Kernel.AllowProgram(key, accepted(use)))
+		}
+		return
+	}
+	if s.running[k.Author.Origin] != nil {
+		s.try("teach the kernel a habit", s.pushService(k.Author.Origin))
+		return
+	}
+	s.try("teach the kernel a habit", s.pushServices())
+}
+
+// recordHabit writes down what a service learned, or what waits for the
+// owner's word, so that the owner can read the list anywhere.
+func (s *Sensor) recordHabit(author fact.Author, h habit.Habit, news habit.News) {
+	outcome := fact.Seen
+	if news == habit.NowWaiting {
+		outcome = fact.WouldRefuse
+	}
+	s.record(fact.Fact{Kind: fact.HabitLearned, Outcome: outcome, Author: author, Text: h.String()})
+}
+
+// habitName is the name an author's habits are kept under.
+func (s *Sensor) habitName(a fact.Author) string {
+	if a.Kind == fact.Robot {
+		return robotName(a.Name)
+	}
+	return a.Name
+}
+
+func ruleOf(kind habit.Kind) fact.Rule {
+	switch kind {
+	case habit.Program:
+		return fact.RuleProgram
+	case habit.Reach:
+		return fact.RuleReach
+	case habit.Outbound:
+		return fact.RuleOutbound
+	case habit.Power:
+		return fact.RulePower
+	case habit.Door:
+		return fact.RuleDoors
+	case habit.Port:
+		return fact.RuleOutbound
+	}
+	return ""
+}
+
+func (s *Sensor) onProgram(k kernel.Fact, f fact.Fact) {
+	f.Kind = fact.ProgramStarted
+	f.Program = &fact.Program{Path: k.Path, Args: redact.Args(k.Args)}
+	add := func(reason fact.Reason) { f.Program.Reasons = append(f.Program.Reasons, reason) }
+	if f.Author.Kind == fact.Stranger {
+		if f.Rule == fact.RuleStranger {
+			add(fact.GainsRoot)
+		}
+		s.recordOnce(repeatKey(f), f)
+		return
+	}
+	for _, reason := range []struct {
+		bit  uint32
+		name fact.Reason
+	}{
+		{kernel.ProgramNew, fact.NewProgram}, {kernel.ProgramInMemory, fact.InMemory},
+		{kernel.ProgramChanged, fact.NotInImage}, {kernel.ProgramOnNetwork, fact.OnNetwork},
+	} {
+		if k.Detail&reason.bit != 0 {
+			add(reason.name)
+		}
+	}
+	switch {
+	case k.Service&kernel.HabitViaRuntime != 0:
+		add(fact.OnRequest)
+	case k.Service&kernel.HabitStartup != 0:
+		add(fact.AtStartup)
+	}
+	if f.Author.Kind == fact.System {
+		return
+	}
+	s.observe(context.Background(), k, f)
+	// A command somebody ran in a container is theirs, not the container's.
+	if f.Program.Has(fact.OnRequest) {
+		if asker, found := s.askerAt(k.At, 5*time.Second); found {
+			f.Author = asker
+		}
+	}
+	s.recordOnce(repeatKey(f), f)
+}
+
+// signals by number, as they are on every Linux system Vigil runs on.
+var signals = map[uint32]string{
+	1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 6: "SIGABRT", 9: "SIGKILL", 10: "SIGUSR1", 12: "SIGUSR2",
+	13: "SIGPIPE", 15: "SIGTERM", 18: "SIGCONT", 19: "SIGSTOP", 20: "SIGTSTP",
+}
+
+func signalName(number uint32) string {
+	if name, ok := signals[number]; ok {
+		return name
+	}
+	return "a signal"
+}
+
+// askerAt returns who had a runtime do something at a time, looking back a
+// little. With several who could have, the answer is only probable.
+func (s *Sensor) askerAt(at, within time.Duration) (fact.Author, bool) {
+	askers, err := s.Kernel.Askers()
+	if err != nil {
+		s.try("find out who asked", err)
+		return fact.Author{}, false
+	}
+	var found []kernel.Asker
+	for _, asker := range askers {
+		// The kernel notes the request a moment before the runtime acts.
+		if asker.At <= at+time.Second && at-asker.At <= within && !s.isRuntime(asker.Author) {
+			found = append(found, asker)
+		}
+	}
+	if len(found) == 0 {
+		return fact.Author{}, false
+	}
+	author := s.authorOf(context.Background(), found[0].Author)
+	author.Via = "docker"
+	author.Probably = len(found) > 1
+	return author, true
+}
+
+// isRuntime reports whether an asker is the runtime talking to itself.
+func (s *Sensor) isRuntime(a kernel.Author) bool {
+	r := s.running[a.Origin]
+	return r != nil && r.group.Kind == groups.Unit && r.flags&kernel.ServiceRuntime != 0
+}

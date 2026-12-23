@@ -2,6 +2,8 @@
 // only package that knows the memory layout shared with bpf/vigil.h.
 package kernel
 
+import "golang.org/x/sys/unix"
+
 // AuthorKind says who a process acts for.
 type AuthorKind uint32
 
@@ -162,6 +164,12 @@ type InodeKey struct {
 	Inode  uint64
 	Device uint32
 	_      uint32
+}
+
+// NewInodeKey returns the key for a file, from the numbers stat gives. The
+// kernel packs the device's number differently inside.
+func NewInodeKey(device, inode uint64) InodeKey {
+	return InodeKey{Inode: inode, Device: unix.Major(device)<<20 | unix.Minor(device)}
 }
 
 // NameKey names a file by its folder and name.

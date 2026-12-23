@@ -142,6 +142,8 @@ const (
 	Modified Change = "modified"
 	Removed  Change = "removed"
 	Moved    Change = "moved"
+	// Untouched is a door someone went for that is as it was, or is again.
+	Untouched Change = "untouched"
 )
 
 // Door is a changed door.
@@ -173,6 +175,7 @@ const (
 	// WeakerDetail is a login setting that lets more people in than before.
 	WeakerDetail  What = "weaker setting"
 	PreloadDetail What = "preloaded library"
+	ModeDetail    What = "rights"
 	// Accounts and memberships that open no way in.
 	ServiceAccount What = "service account"
 	GroupMember    What = "group member"
@@ -279,6 +282,8 @@ const (
 	UnknownPlace   LoginReason = "unknown-place"
 	NoKey          LoginReason = "no-key"
 	Unlabelled     LoginReason = "unlabelled"
+	// BeforeVigil is a login that was already there when Vigil came.
+	BeforeVigil LoginReason = "before-vigil"
 )
 
 // Container is a container that started or went away.
@@ -290,8 +295,10 @@ type Container struct {
 	Previous string `json:"previous,omitempty"`
 	// Revision is the source revision the image says it was built from.
 	Revision string `json:"revision,omitempty"`
-	// Access lists what gives the container power over the host.
+	// Access lists what gives the container power over the host, and Gained
+	// the part of it that is new.
 	Access []string `json:"access,omitempty"`
+	Gained []string `json:"gained,omitempty"`
 	Ports  []string `json:"ports,omitempty"`
 }
 
@@ -400,7 +407,7 @@ func (f *Fact) trim() {
 		cut(&l.User, &l.Address, &l.Key, &l.KeyName, &l.Method)
 	}
 	if c := f.Container; c != nil {
-		c.Access, c.Ports = limit(c.Access), limit(c.Ports)
+		c.Access, c.Gained, c.Ports = limit(c.Access), limit(c.Gained), limit(c.Ports)
 		cut(&c.Name, &c.Image, &c.ImageID, &c.Previous, &c.Revision)
 	}
 }

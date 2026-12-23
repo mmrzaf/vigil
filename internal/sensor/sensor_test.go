@@ -1,0 +1,772 @@
+package sensor
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mmrzaf/vigil/internal/answer"
+	"github.com/mmrzaf/vigil/internal/fact"
+	"github.com/mmrzaf/vigil/internal/journal"
+	"github.com/mmrzaf/vigil/internal/judge"
+	"github.com/mmrzaf/vigil/internal/sensor/docker"
+	"github.com/mmrzaf/vigil/internal/sensor/kernel"
+)
+
+func TestALoginIsLabelledBeforeItsFirstProgram(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	known, _ := publicKey("laptop")
+	other, _ := publicKey("intruder")
+	for name, c := range map[string]struct {
+		leader     int
+		from, auth string
+		label      kernel.AuthorKind
+		why        fact.LoginReason
+	}{
+		"the owner":        {601, "198.51.100.9", known, kernel.AuthorOwner, fact.KnownPlace},
+		"an unknown key":   {602, "203.0.113.9", other, kernel.AuthorStranger, fact.UnknownKey},
+		"a password":       {603, "203.0.113.9", "password\n", kernel.AuthorStranger, fact.NoKey},
+		"a new place":      {604, "203.0.113.9", known, kernel.AuthorStranger, fact.UnknownPlace},
+		"nothing to go by": {605, "", "", kernel.AuthorStranger, fact.NoKey},
+	} {
+		before := len(w.of(fact.LoginStarted))
+		w.must(w.login(c.leader, "deploy", c.from, c.auth))
+		label := w.kernel.authors[c.leader]
+		if label.Kind != c.label || label.Flags != kernel.AuthorArriving || label.Origin&loginBit == 0 {
+			t.Errorf("%s: the label is %+v", name, label)
+		}
+		logins := w.of(fact.LoginStarted)
+		if len(logins) != before+1 || logins[before].Login.Why != c.why {
+			t.Errorf("%s: recorded %+v", name, logins[before:])
+		}
+	}
+}
+
+// Root inside a service can run the helper and say anything. Only the
+// system's own SSH server is believed.
+func TestOnlyTheSSHServerCanAskForALabel(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	shop := w.group("system.slice/shop.service")
+	ask := func(helper int) error {
+		return w.sensor.Arrive(context.Background(), Arrival{Helper: helper, User: "root", Address: "198.51.100.9", Auth: auth})
+	}
+	w.process(700, 1, "/usr/bin/shop", "/system.slice/shop.service")
+	w.process(701, 700, "/usr/bin/vigil", "/system.slice/shop.service")
+	if ask(701) == nil {
+		t.Error("a service got a label")
+	}
+	w.process(710, 1, "/usr/sbin/sshd", "/system.slice/shop.service")
+	w.process(711, 710, "/usr/lib/openssh/sshd-session", "/system.slice/shop.service")
+	w.process(712, 711, "/usr/bin/vigil", "/system.slice/shop.service")
+	w.kernel.authors[710] = kernel.Author{Kind: kernel.AuthorService, Origin: shop}
+	if ask(712) == nil {
+		t.Error("an SSH server started by a service got a label")
+	}
+	if ask(99999) == nil {
+		t.Error("a process that does not exist got a label")
+	}
+	if n := len(w.of(fact.LoginStarted)); n != 0 {
+		t.Errorf("%d logins were recorded", n)
+	}
+}
+
+func TestTheLaptopVouchesForWhereItIs(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	link, fingerprint := publicKey("link")
+	known, _ := publicKey("laptop")
+	w.answer(answer.Answer{Kind: answer.ApproveKey, Key: fingerprint, Name: "laptop link", Role: answer.Laptop})
+	w.must(w.login(610, "vigil", "203.0.113.50", link))
+	w.must(w.login(611, "deploy", "203.0.113.50", known))
+	if got := w.kernel.authors[611].Kind; got != kernel.AuthorOwner {
+		t.Errorf("beside the laptop the owner is %d", got)
+	}
+	// The link itself is a robot with habits of its own.
+	if a := w.kernel.authors[610]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed || w.kernel.services[a.Origin].ID == 0 {
+		t.Errorf("the link is %+v", a)
+	}
+	w.exit(610)
+	w.pass(6 * time.Second)
+	w.must(w.login(612, "deploy", "203.0.113.50", known))
+	if got := w.kernel.authors[612].Kind; got != kernel.AuthorStranger {
+		t.Error("the laptop left and still vouches")
+	}
+}
+
+func door(author kernel.Author, op, class uint32, outcome kernel.Outcome, path, name string) kernel.Fact {
+	return kernel.Fact{Kind: kernel.FactDoor, Author: author, Detail: op, Class: class, Outcome: outcome, Path: path, Name: name}
+}
+
+func (w *world) stranger() kernel.Author {
+	w.t.Helper()
+	auth, _ := publicKey("intruder")
+	w.must(w.login(650, "deploy", "203.0.113.9", auth))
+	a := w.kernel.authors[650]
+	a.Flags = 0
+	return a
+}
+
+func TestAKeyAddedByAStranger(t *testing.T) {
+	w := newWorld(t).start()
+	intruder := w.stranger()
+	auth, fingerprint := publicKey("second key")
+	w.write("/root/.ssh/authorized_keys", strings.TrimPrefix(strings.TrimSpace(auth), "publickey ")+" ops@box\n")
+	w.saw(door(intruder, kernel.DoorOpened, 2, kernel.OutcomeWouldRefuse, "/root/.ssh/authorized_keys", ""))
+	w.pass(time.Second)
+	f := w.one(fact.DoorChanged)
+	if f.Author.Kind != fact.Stranger || f.Outcome != fact.WouldRefuse || f.Door.Class != fact.Keys || f.Loose {
+		t.Errorf("recorded %+v", f)
+	}
+	if len(f.Door.Details) != 1 || f.Door.Details[0].Name != "ops@box" || !strings.Contains(f.Door.Details[0].Extra, fingerprint) {
+		t.Errorf("details are %+v", f.Door.Details)
+	}
+	if judge.Of(f).Verdict != judge.Page {
+		t.Error("this does not page")
+	}
+}
+
+func TestAKeyAddedAndRemovedAtOnce(t *testing.T) {
+	w := newWorld(t).start()
+	intruder := w.stranger()
+	w.saw(door(intruder, kernel.DoorOpened, 2, kernel.OutcomeWouldRefuse, "/root/.ssh/authorized_keys", ""))
+	w.saw(door(intruder, kernel.DoorOpened, 2, kernel.OutcomeWouldRefuse, "/root/.ssh/authorized_keys", ""))
+	w.pass(time.Second)
+	if f := w.one(fact.DoorChanged); f.Door.Change != fact.Untouched || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("recorded %+v", f)
+	}
+}
+
+func TestARefusalIsToldAtOnce(t *testing.T) {
+	w := newWorld(t).start()
+	w.saw(door(w.stranger(), kernel.DoorCreated, 7, kernel.OutcomeRefused, "/etc/cron.d", "job"))
+	if f := w.one(fact.DoorChanged); f.Outcome != fact.Refused || f.Door.Path != "/etc/cron.d/job" || f.Door.Class != fact.Jobs {
+		t.Errorf("recorded %+v", f)
+	}
+}
+
+func TestTheOwnersEditIsQuietAndHasAnAuthor(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "198.51.100.9", auth))
+	w.write("/etc/nginx/nginx.conf", "worker_processes 2;")
+	w.saw(door(w.kernel.authors[620], kernel.DoorCreated, 1, kernel.OutcomeSeen, "/etc/nginx", "nginx.conf"))
+	w.pass(time.Second)
+	f := w.one(fact.DoorChanged)
+	if f.Author.Kind != fact.Owner || f.Author.Name != "laptop" || judge.Of(f).Verdict != judge.Quiet {
+		t.Errorf("recorded %+v", f)
+	}
+}
+
+func TestAChangeWhileTheSensorWasOff(t *testing.T) {
+	w := newWorld(t).start()
+	w.pass(time.Second)
+	w.stop()
+	w.write("/etc/passwd", passwd+"support:x:0:0::/root:/bin/bash\n")
+	w.start()
+	f := w.one(fact.DoorChanged)
+	if f.Author.Kind != fact.Unknown || !f.Loose || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("recorded %+v", f)
+	}
+	w.stop()
+	w.start()
+	if n := len(w.of(fact.DoorChanged)); n != 1 {
+		t.Errorf("told %d times", n)
+	}
+}
+
+// The journal is written before the state. A crash in between must not turn
+// a known change into one nobody saw.
+func TestACrashDoesNotTellTwice(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "198.51.100.9", auth))
+	w.pass(20 * time.Second)
+	w.write("/etc/sudoers.d/deploy", "deploy ALL=(ALL) ALL\n")
+	w.write("/usr/bin/tool", "a new program")
+	w.saw(door(w.kernel.authors[620], kernel.DoorCreated, 4, kernel.OutcomeSeen, "/etc/sudoers.d", "deploy"))
+	w.saw(door(w.kernel.authors[620], kernel.DoorCreated, 8, kernel.OutcomeSeen, "/usr/bin", "tool"))
+	w.sensor.due["save"] = w.now.Add(time.Hour)
+	w.pass(time.Second)
+	before := len(w.of(fact.DoorChanged))
+	if before != 2 {
+		t.Fatalf("recorded %d changes", before)
+	}
+	w.crash()
+	w.now = w.now.Add(time.Minute)
+	w.start()
+	if after := w.of(fact.DoorChanged); len(after) != before {
+		t.Errorf("told again: %+v", after[before:])
+	}
+	if w.sensor.state.Files["/etc/sudoers.d/deploy"].Digest == "" {
+		t.Error("the change was not taken into the state")
+	}
+}
+
+func TestARescanFindsWhatNobodyReported(t *testing.T) {
+	w := newWorld(t).start()
+	w.pass(time.Second)
+	w.write("/etc/cron.d/job", "* * * * * root /tmp/x\n")
+	w.pass(11 * time.Minute)
+	if f := w.one(fact.DoorChanged); f.Author.Kind != fact.Unknown || !f.Loose {
+		t.Errorf("recorded %+v", f)
+	}
+}
+
+func TestLostEventsBringARescan(t *testing.T) {
+	w := newWorld(t).start()
+	w.pass(time.Second)
+	w.write("/etc/cron.d/job", "* * * * * root /tmp/x\n")
+	w.kernel.dropped = 40
+	w.pass(20 * time.Second)
+	if f := w.one(fact.SensorBlind); f.Count != 40 {
+		t.Errorf("recorded %+v", f)
+	}
+	w.one(fact.DoorChanged)
+}
+
+func TestAnUpgradeIsOnePieceOfNews(t *testing.T) {
+	w := newWorld(t)
+	w.write("/usr/sbin/nginx", "one")
+	w.write("/etc/logrotate.d/nginx", "one")
+	w.start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "198.51.100.9", auth))
+	owner := w.kernel.authors[620]
+	w.write("/usr/sbin/nginx", "two two")
+	w.write("/etc/logrotate.d/nginx", "two two")
+	w.write("/etc/passwd", passwd+"nginx:x:101:101::/var/lib/nginx:/usr/sbin/nologin\nhelper:x:1001:1001::/home/helper:/bin/bash\n")
+	w.write("/var/lib/dpkg/status", "Package: nginx\nStatus: install ok installed\nVersion: 2\nArchitecture: amd64\n\n")
+	for _, c := range [][2]string{{"/usr/sbin", "nginx"}, {"/etc/logrotate.d", "nginx"}, {"/etc", "passwd"}} {
+		f := door(owner, kernel.DoorCreated, 8, kernel.OutcomeSeen, c[0], c[1])
+		f.Steps = []kernel.Step{{PID: 9, Program: "/usr/bin/dpkg"}, {PID: 8, Program: "/usr/bin/apt-get"}}
+		w.saw(f)
+	}
+	w.pass(5 * time.Second)
+	upgrade := w.one(fact.PackagesChanged)
+	if len(upgrade.Packages) != 1 || upgrade.Packages[0] != (fact.Package{Name: "nginx", Before: "1", After: "2"}) || upgrade.Author.Kind != fact.Owner {
+		t.Errorf("recorded %+v", upgrade)
+	}
+	// An account that can log in is told even when a package brought it.
+	if f := w.one(fact.DoorChanged); f.Door.Path != "/etc/passwd" || judge.Of(f).Verdict != judge.Notice {
+		t.Errorf("recorded %+v", f)
+	}
+}
+
+func TestADeployHasAnAuthor(t *testing.T) {
+	w := newWorld(t)
+	id := strings.Repeat("a", 64)
+	shop := docker.Container{ID: id, Name: "shop-web-1", Project: "shop", Service: "web", Lasting: true, Image: "shop:1", ImageID: "sha256:1"}
+	w.docker.containers[id] = shop
+	w.start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "198.51.100.9", auth))
+
+	event := func() {
+		w.sensor.OnContainer(context.Background(), docker.Event{Action: "start", ID: id, At: w.now})
+		w.sensor.flush()
+	}
+	event()
+	if n := len(w.of(fact.ContainerStarted)); n != 0 {
+		t.Fatalf("a restart became %d pieces of news", n)
+	}
+
+	shop.Image, shop.ImageID, shop.Access = "shop:2", "sha256:2", []string{"privileged"}
+	w.docker.containers[id] = shop
+	w.kernel.askers = []kernel.Asker{{At: w.now.Sub(w.booted) - 2*time.Second, Author: w.kernel.authors[620], Class: kernel.SocketDocker}}
+	event()
+	f := w.one(fact.ContainerStarted)
+	if f.Author.Kind != fact.Owner || f.Author.Via != "docker" || f.Author.Probably || f.Container.Previous != "sha256:1" || len(f.Container.Gained) != 1 {
+		t.Errorf("recorded %+v by %+v", f.Container, f.Author)
+	}
+
+	shop.ImageID = "sha256:3"
+	w.docker.containers[id] = shop
+	w.pass(5 * time.Minute)
+	event()
+	changes := w.of(fact.ContainerStarted)
+	if last := changes[len(changes)-1]; last.Author.Kind != fact.Unknown || judge.Of(last).Verdict != judge.Page {
+		t.Errorf("nobody asked, yet it was %+v", last.Author)
+	}
+}
+
+func TestTwoWhoCouldHaveAskedMakeItProbable(t *testing.T) {
+	w := newWorld(t).start()
+	one, two := w.group("system.slice/one.service"), w.group("system.slice/two.service")
+	at := w.now.Sub(w.booted)
+	w.kernel.askers = []kernel.Asker{
+		{At: at - time.Second, Author: kernel.Author{Kind: kernel.AuthorService, Origin: two}},
+		{At: at - 2*time.Second, Author: kernel.Author{Kind: kernel.AuthorService, Origin: one}},
+	}
+	author, ok := w.sensor.askerAt(at, askedWithin)
+	if !ok || author.Name != "two" || !author.Probably {
+		t.Errorf("the author is %+v", author)
+	}
+}
+
+func (w *world) service(name string) kernel.Author {
+	return kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/" + name + ".service")}
+}
+
+func program(author kernel.Author, path string, reasons uint32, outcome kernel.Outcome) kernel.Fact {
+	return kernel.Fact{Kind: kernel.FactProgram, Rule: kernel.RuleProgram, Author: author, Path: path, Detail: reasons, Outcome: outcome}
+}
+
+func TestHabitsReachTheKernel(t *testing.T) {
+	w := newWorld(t).start()
+	shop := w.service("shop")
+	w.saw(program(shop, "/usr/bin/convert", kernel.ProgramNew, kernel.OutcomeWouldRefuse))
+	key, _ := kernel.NewProgramKey(w.sensor.number("shop"), "/usr/bin/convert")
+	if _, ok := w.kernel.programs[key]; !ok {
+		t.Error("the kernel was not told about a program")
+	}
+	w.saw(kernel.Fact{Kind: kernel.FactOutbound, Rule: kernel.RuleOutbound, Author: shop, Outcome: kernel.OutcomeWouldRefuse,
+		Address: netip.MustParseAddrPort("203.0.113.9:443")})
+	if w.kernel.services[shop.Origin].Flags&kernel.ServiceGoesOut == 0 {
+		t.Error("the kernel was not told that the service goes out")
+	}
+	learned := w.of(fact.HabitLearned)
+	if len(learned) != 2 || learned[0].Text != "program:/usr/bin/convert" || learned[1].Text != "outbound" {
+		t.Errorf("recorded %+v", learned)
+	}
+}
+
+func TestABreakInIsNeverLearned(t *testing.T) {
+	w := newWorld(t).start()
+	shop := w.service("shop")
+	shell := program(shop, "/usr/bin/dash", kernel.ProgramNew|kernel.ProgramOnNetwork, kernel.OutcomeWouldRefuse)
+	shell.Rule = kernel.RuleShell
+	w.saw(shell)
+	w.saw(program(shop, "/tmp/x", kernel.ProgramNew|kernel.ProgramInMemory, kernel.OutcomeWouldRefuse))
+	if len(w.kernel.programs) != 0 {
+		t.Errorf("learned %v", w.kernel.programs)
+	}
+	for _, f := range w.of(fact.ProgramStarted) {
+		if judge.Of(f).Verdict != judge.Page {
+			t.Errorf("does not page: %+v", f.Program)
+		}
+	}
+}
+
+func TestDockerIsAHabitOnTheFirstDayOnly(t *testing.T) {
+	w := newWorld(t).start()
+	reach := func(name string) kernel.Fact {
+		return kernel.Fact{Kind: kernel.FactReach, Rule: kernel.RuleReach, Class: kernel.SocketDocker, Author: w.service(name), Outcome: kernel.OutcomeWouldRefuse}
+	}
+	w.saw(reach("pipeline"))
+	if w.kernel.services[w.service("pipeline").Origin].Reach == 0 {
+		t.Error("what a service always needed was not learned on the first day")
+	}
+	w.now = w.now.Add(48 * time.Hour)
+	w.saw(reach("shop"))
+	if w.kernel.services[w.service("shop").Origin].Reach != 0 {
+		t.Error("a service got Docker by itself")
+	}
+}
+
+func TestArmingAndLearningEnd(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeRehearsing {
+		t.Fatal("a new host does not rehearse")
+	}
+	shop := w.service("shop")
+	w.saw(program(shop, "/usr/bin/shop", kernel.ProgramNew, kernel.OutcomeWouldRefuse))
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+	for rule, mode := range w.kernel.rules {
+		if mode != kernel.ModeArmed {
+			t.Errorf("rule %d is %d", rule, mode)
+		}
+	}
+	w.now = w.now.Add(48 * time.Hour)
+	w.saw(program(shop, "/usr/bin/id", kernel.ProgramNew, kernel.OutcomeRefused))
+	if len(w.kernel.programs) != 1 {
+		t.Errorf("an armed service learned: %d programs", len(w.kernel.programs))
+	}
+	w.answer(answer.Answer{Kind: answer.AllowHabit, Host: "web-1", Service: "shop", Habit: "program:/usr/bin/id"})
+	key, _ := kernel.NewProgramKey(w.sensor.number("shop"), "/usr/bin/id")
+	if _, ok := w.kernel.programs[key]; !ok {
+		t.Error("the owner's word did not reach the kernel")
+	}
+	w.stop()
+	w.kernel.rules, w.kernel.programs = map[kernel.Rule]kernel.Mode{}, nil
+	w.start()
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed || len(w.kernel.programs) != 4 {
+		t.Errorf("after a restart: rule %d, %d programs", w.kernel.rules[kernel.RuleShell], len(w.kernel.programs))
+	}
+}
+
+func TestAForgedAnswerChangesNothing(t *testing.T) {
+	w := newWorld(t).start()
+	forger, _, err := journal.OpenWriter(t.TempDir(), testKey(t))
+	w.must(err)
+	body, err := answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Off}.Encode()
+	w.must(err)
+	forged, err := forger.Append(w.now, body)
+	w.must(err)
+	if _, err := w.sensor.Answers(context.Background(), forged); err == nil {
+		t.Error("a forged answer was accepted")
+	}
+	w.sensor.flush()
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeRehearsing {
+		t.Error("a forged answer turned the rules off")
+	}
+	if f := w.one(fact.AnswerRefused); judge.Of(f).Verdict != judge.Page {
+		t.Error("a forged answer does not page")
+	}
+}
+
+func TestAnswersKeptOnTheHostAreCheckedAgain(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+	w.stop()
+	name := filepath.Join(w.folder, "sensor", answersName)
+	content, err := os.ReadFile(name)
+	w.must(err)
+	lines := strings.SplitAfter(string(content), "\n")
+	lines[1] = strings.Replace(lines[1], `"signature":"`, `"signature":"AAAA`, 1)
+	w.must(os.WriteFile(name, []byte(strings.Join(lines, "")), 0o600))
+	w.start()
+	w.one(fact.AnswerRefused)
+	// The node brings the answers again, and all is well.
+	_, err = w.sensor.Answers(context.Background(), w.replies)
+	w.must(err)
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed {
+		t.Error("the answers did not come back")
+	}
+}
+
+func TestThatWasMe(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	w.must(w.login(630, "deploy", "203.0.113.9", auth))
+	origin := w.one(fact.LoginStarted).Author.Origin
+	w.answer(answer.Answer{Kind: answer.Mine, Host: "web-1", Story: "abcde", Origin: origin})
+	if len(w.kernel.relabels) != 1 {
+		t.Fatal("the running session kept its label")
+	}
+	for _, label := range w.kernel.relabels {
+		if label.Kind != kernel.AuthorOwner || label.Flags != 0 {
+			t.Errorf("the new label is %+v", label)
+		}
+	}
+	logins := w.of(fact.LoginStarted)
+	if last := logins[len(logins)-1]; last.Author.Kind != fact.Owner || last.Author.Origin != origin || last.Login.Why != fact.ConfirmedLater {
+		t.Errorf("recorded %+v", last)
+	}
+	// The next answer does not take it back.
+	w.answer(answer.Answer{Kind: answer.SharePlace, Place: netip.MustParsePrefix("192.0.2.1/32")})
+	if n := len(w.of(fact.LoginStarted)); n != 2 {
+		t.Errorf("the login was judged again: %d entries", n)
+	}
+}
+
+func TestRevokingAKeyReachesWhoIsLoggedIn(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, fingerprint := publicKey("laptop")
+	w.must(w.login(630, "deploy", "198.51.100.9", auth))
+	w.answer(answer.Answer{Kind: answer.RevokeKey, Key: fingerprint})
+	for _, label := range w.kernel.relabels {
+		if label.Kind != kernel.AuthorStranger {
+			t.Errorf("the label is %+v", label)
+		}
+	}
+	if len(w.kernel.relabels) != 1 {
+		t.Error("a revoked key keeps its session")
+	}
+}
+
+func TestUndo(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	intruder := w.stranger()
+	auth, _ := publicKey("second key")
+	w.must(os.Chmod(filepath.Join(w.root, "/root/.ssh/authorized_keys"), 0o600))
+	w.pass(11 * time.Minute)
+	change := func(name, content string) {
+		w.write(name, content)
+		w.saw(door(intruder, kernel.DoorOpened, 2, kernel.OutcomeWouldRefuse, name, ""))
+		w.pass(time.Second)
+	}
+	change("/root/.ssh/authorized_keys", auth)
+	change("/etc/cron.d/job", "* * * * * root /tmp/x\n")
+	change("/etc/systemd/system/shop.service", "[Service]\nExecStart=/tmp/evil\n")
+	change("/etc/passwd", passwd+"x:x:0:0::/:/bin/sh\n")
+	// The owner has already looked after this one.
+	w.write("/etc/passwd", passwd+"y:x:5:5::/:/bin/false\n")
+
+	origin := originName(intruder.Origin)
+	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Until: w.now.Add(-time.Minute)})
+	if w.read("/etc/cron.d/job") == "" {
+		t.Fatal("an answer that came too late was carried out")
+	}
+	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Until: w.now.Add(time.Hour)})
+	if got := w.read("/root/.ssh/authorized_keys"); got != "" {
+		t.Errorf("the key is still there: %q", got)
+	}
+	if info, err := os.Stat(filepath.Join(w.root, "/root/.ssh/authorized_keys")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the rights are %v, %v", info.Mode(), err)
+	}
+	if _, err := os.Stat(filepath.Join(w.root, "/etc/cron.d/job")); err == nil {
+		t.Error("the job is still there")
+	}
+	if got := w.read("/etc/systemd/system/shop.service"); !strings.Contains(got, "/usr/bin/shop") {
+		t.Errorf("the unit is %q", got)
+	}
+	if got := w.read("/etc/passwd"); !strings.Contains(got, "y:x:5:5") {
+		t.Error("a later change was overwritten")
+	}
+	if f := w.one(fact.StoryUndone); !strings.Contains(f.Text, "/etc/passwd (changed again since)") || f.Author.Origin != origin {
+		t.Errorf("recorded %q by %+v", f.Text, f.Author)
+	}
+}
+
+func TestFreeze(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	intruder := w.stranger()
+	origin := originName(intruder.Origin)
+	freeze := answer.Answer{Kind: answer.Freeze, Host: "web-1", Story: "abcde", Origin: origin, Until: w.now.Add(time.Hour)}
+	w.answer(freeze)
+	if f := w.one(fact.AnswerApplied); f.Outcome != fact.Refused {
+		t.Errorf("a login without a session was paused: %+v", f)
+	}
+
+	session := w.group("user.slice/user-1000.slice/session-7.scope")
+	w.process(650, 500, "/usr/lib/openssh/sshd-session", "/user.slice/user-1000.slice/session-7.scope")
+	w.write("sys/fs/cgroup/user.slice/user-1000.slice/session-7.scope/cgroup.freeze", "0")
+	w.pass(10 * time.Second)
+	if w.kernel.logins[session].Kind != kernel.AuthorStranger {
+		t.Error("the session's group has no author")
+	}
+	w.answer(freeze)
+	state := "sys/fs/cgroup/user.slice/user-1000.slice/session-7.scope/cgroup.freeze"
+	if w.read(state) != "1" {
+		t.Error("the session is not paused")
+	}
+	freeze.Kind = answer.Thaw
+	w.answer(freeze)
+	if w.read(state) != "0" {
+		t.Error("the session was not resumed")
+	}
+	if len(w.of(fact.StoryFrozen)) != 1 || len(w.of(fact.StoryThawed)) != 1 {
+		t.Error("pausing or resuming was not recorded")
+	}
+}
+
+func TestTheHostsOwnServicesAreNotPaused(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	ssh := w.service("ssh")
+	w.answer(answer.Answer{Kind: answer.Freeze, Host: "web-1", Story: "abcde", Origin: originName(ssh.Origin), Until: w.now.Add(time.Hour)})
+	if f := w.one(fact.AnswerApplied); f.Outcome != fact.Refused {
+		t.Error("the SSH server was paused")
+	}
+}
+
+func TestRecovery(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+	w.answer(answer.Answer{Kind: answer.SetRecovery, Host: "web-1", Recovery: DigestOfCode("abcd-efgh-1234")})
+	intruder := w.stranger()
+	w.group("user.slice/user-1000.slice/session-7.scope")
+	w.process(650, 500, "/usr/lib/openssh/sshd-session", "/user.slice/user-1000.slice/session-7.scope")
+	w.process(651, 650, "/usr/bin/bash", "/user.slice/user-1000.slice/session-7.scope")
+	w.pass(10 * time.Second)
+
+	if w.sensor.Recover(651, "wrong") == nil {
+		t.Error("a wrong code was accepted")
+	}
+	if w.sensor.Recover(651, "ABCD EFGH 1234") == nil {
+		t.Error("codes can be tried without a pause")
+	}
+	w.pass(5 * time.Second)
+	w.must(w.sensor.Recover(651, "ABCD EFGH 1234\n"))
+	if w.kernel.relabels[intruder.Origin].Kind != kernel.AuthorOwner {
+		t.Error("the login did not become the owner's")
+	}
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeRehearsing {
+		t.Error("the rules still refuse")
+	}
+}
+
+func TestRulesRefuseAgainAfterRecovery(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+	w.answer(answer.Answer{Kind: answer.SetRecovery, Host: "web-1", Recovery: DigestOfCode("code")})
+	w.must(w.sensor.Recover(500, "code"))
+	w.now = w.now.Add(liftFor + time.Minute)
+	w.pass(2 * time.Minute)
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed {
+		t.Error("the rules stay lifted")
+	}
+}
+
+func TestRepetitionBecomesACount(t *testing.T) {
+	w := newWorld(t).start()
+	shop := w.service("shop")
+	shell := program(shop, "/usr/bin/dash", kernel.ProgramOnNetwork, kernel.OutcomeRefused)
+	shell.Rule = kernel.RuleShell
+	for range 100 {
+		w.saw(shell)
+	}
+	if n := len(w.of(fact.ProgramStarted)); n != 1 {
+		t.Fatalf("recorded %d times", n)
+	}
+	w.pass(12 * time.Minute)
+	if found := w.of(fact.ProgramStarted); len(found) != 2 || found[1].Count != 99 {
+		t.Errorf("recorded %d, then %d more", len(found), found[len(found)-1].Count)
+	}
+}
+
+func TestSessionsFromBeforeVigil(t *testing.T) {
+	w := newWorld(t)
+	w.group("user.slice/user-1000.slice/session-3.scope")
+	w.process(660, 500, "/usr/lib/openssh/sshd-session", "/user.slice/user-1000.slice/session-3.scope")
+	w.runs["/usr/bin/journalctl"] = `{"MESSAGE":"Accepted publickey for deploy from 198.51.100.9 port 5 ssh2: ED25519 SHA256:abc"}`
+	w.start()
+	f := w.one(fact.LoginStarted)
+	if f.Author.Kind != fact.Owner || f.Login.Why != fact.BeforeVigil || f.Login.User != "deploy" || judge.Of(f).Verdict != judge.Notice {
+		t.Errorf("recorded %+v by %+v", f.Login, f.Author)
+	}
+}
+
+func TestASessionThatWasNotLabelledIsFound(t *testing.T) {
+	w := newWorld(t).start()
+	w.pass(time.Second)
+	id := w.group("user.slice/user-1000.slice/session-4.scope")
+	w.process(670, 500, "/usr/lib/openssh/sshd-session", "/user.slice/user-1000.slice/session-4.scope")
+	w.process(671, 670, "/usr/bin/bash", "/user.slice/user-1000.slice/session-4.scope")
+	w.runs["/usr/bin/journalctl"] = `{"MESSAGE":"Accepted password for deploy from 203.0.113.9 port 5 ssh2"}`
+	w.pass(10 * time.Second)
+	if f := w.one(fact.LoginStarted); f.Author.Kind != fact.Stranger || f.Login.Why != fact.NoKey {
+		t.Errorf("recorded %+v", f)
+	}
+	if w.kernel.relabels[id].Kind != kernel.AuthorStranger || w.kernel.logins[id].Kind != kernel.AuthorStranger {
+		t.Error("the session is not restricted")
+	}
+	if a := w.kernel.authors[670]; a.Flags != kernel.AuthorArriving {
+		t.Errorf("the SSH server cannot go on serving the session: %+v", a)
+	}
+}
+
+func TestTheConsoleIsTheOwners(t *testing.T) {
+	w := newWorld(t).start()
+	console := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/system-getty.slice/getty@tty1.service")}
+	w.pass(3 * time.Second)
+	if w.kernel.services[console.Origin].Flags&kernel.ServiceConsole == 0 {
+		t.Error("the kernel restricts the console")
+	}
+	w.write("/etc/sudoers.d/x", "x ALL=(ALL) ALL\n")
+	w.saw(door(console, kernel.DoorCreated, 4, kernel.OutcomeSeen, "/etc/sudoers.d", "x"))
+	w.pass(time.Second)
+	if f := w.one(fact.DoorChanged); f.Author.Kind != fact.Owner || f.Author.Name != "console" {
+		t.Errorf("recorded %+v", f.Author)
+	}
+}
+
+func TestPorts(t *testing.T) {
+	const header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+	w := newWorld(t)
+	line := "   0: 00000000:%s 00000000:0000 0A 0:0 00:0 0 0 0 %s 1\n"
+	add := func(port, inode string) {
+		content := w.read("/proc/net/tcp")
+		if content == "" {
+			content = header
+		}
+		w.write("/proc/net/tcp", content+strings.Replace(strings.Replace(line, "%s", port, 1), "%s", inode, 1))
+	}
+	add("0016", "100")
+	w.start()
+	w.now = w.now.Add(48 * time.Hour)
+	shop := w.service("shop")
+	w.sensor.state.Ledger.Service("shop", w.now.Add(-24*time.Hour))
+	w.enrol()
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+	add("1F90", "101")
+	w.saw(kernel.Fact{Kind: kernel.FactListen, Author: shop, Outcome: kernel.OutcomeSeen, Address: netip.MustParseAddrPort("0.0.0.0:8080")})
+	w.pass(time.Second)
+	f := w.one(fact.PortOpened)
+	if f.Author.Name != "shop" || !f.Network.Public || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("recorded %+v by %+v", f.Network, f.Author)
+	}
+}
+
+func TestDoorsReachTheKernelByNameToo(t *testing.T) {
+	w := newWorld(t).start()
+	etc, ok := w.sensor.inodeOf("/etc")
+	if !ok {
+		t.Fatal("no /etc")
+	}
+	for name, class := range map[string]fact.DoorClass{"passwd": fact.Accounts, "ld.so.preload": fact.Libraries, "sudoers.d": fact.Sudo} {
+		key, _ := kernel.NewNameKey(etc, name)
+		if w.kernel.named[key] != doorNumbers[class] {
+			t.Errorf("/etc/%s is %d by name", name, w.kernel.named[key])
+		}
+	}
+	if w.kernel.doors[etc] != kernel.DoorConfig {
+		t.Errorf("/etc is %d", w.kernel.doors[etc])
+	}
+	units, _ := w.sensor.inodeOf("/etc/systemd/system")
+	if w.kernel.doors[units] != doorNumbers[fact.Units] {
+		t.Errorf("the units' folder is %d", w.kernel.doors[units])
+	}
+}
+
+func TestAnOrderlyStopIsSignedAndSaved(t *testing.T) {
+	w := newWorld(t).start()
+	w.stop()
+	w.one(fact.SensorStopping)
+	content, err := os.ReadFile(filepath.Join(w.folder, "journal", StatementFile))
+	if err != nil || !strings.Contains(string(content), "payload") {
+		t.Errorf("no statement was left: %v", err)
+	}
+}
+
+func TestSocketsKnowWhoCalls(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "s.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: name, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld(t).start()
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(listener, w.sensor.OnLogin(ctx)) }()
+	run := make(chan error, 1)
+	go func() { run <- w.sensor.Run(ctx, make(chan kernel.Fact), make(chan docker.Event)) }()
+
+	var reply Reply
+	if err := Ask(ctx, name, LoginRequest{User: "deploy"}, &reply); err != nil {
+		t.Fatal(err)
+	}
+	// This test is no SSH server, and the host in the test does not even have
+	// this process.
+	if reply.ErrOf() == nil {
+		t.Error("a caller that is no SSH server got a label")
+	}
+	listener.Close()
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+	cancel()
+	if err := <-run; err != nil {
+		t.Error(err)
+	}
+}
