@@ -179,12 +179,20 @@ func (p *pen) close() {
 
 // decide signs answers with the owner's key.
 func (d *desk) decide(answers ...answer.Answer) error {
+	_, err := d.decideNumbered(answers...)
+	return err
+}
+
+// decideNumbered also returns the number of the last answer, by which a host
+// refers to it.
+func (d *desk) decideNumbered(answers ...answer.Answer) (uint64, error) {
 	p, err := takePen(d.place)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer p.close()
-	return p.sign(answers...)
+	err = p.sign(answers...)
+	return p.journal.Head().Seq, err
 }
 
 func runInit(_ context.Context, args []string, s streams) error {

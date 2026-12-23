@@ -31,6 +31,8 @@ func printStatus(out io.Writer, status view.Status, zone *time.Location) {
 		}
 		note := "nothing is waiting"
 		switch {
+		case h.Heard.Missing > 0:
+			note = "hides something: vigil doctor"
 		case len(h.Waiting) > 0:
 			note = fmt.Sprintf("%s waiting for you", count(len(h.Waiting), "story", "stories"))
 		case h.Undecided > 0:
@@ -184,7 +186,7 @@ func runLog(ctx context.Context, args []string, s streams) error {
 		return err
 	}
 	lines, err := d.view.Log(ctx, host, from, time.Now().Add(time.Hour), func(f fact.Fact) bool {
-		return *all || (f.Kind != fact.HabitLearned && !isChatter(f))
+		return *all || (f.Kind != fact.HabitLearned && f.Kind != fact.HostSurveyed && !isChatter(f))
 	})
 	if err != nil {
 		return err
@@ -330,15 +332,17 @@ func runDoors(ctx context.Context, args []string, s streams) error {
 	if *asJSON {
 		return encode(s.out, doors)
 	}
+	strong := slices.DeleteFunc(slices.Clone(doors.Containers), func(c view.DoorItem) bool { return c.Odd == "" })
 	for _, group := range []struct {
 		title string
 		items []view.DoorItem
 		none  string
 	}{
 		{"Keys that open an account", doors.Keys, "none"},
-		{"Accounts with a password or root rights", doors.Accounts, "none"},
-		{"Open to the internet", doors.Ports, "nothing"},
-		{"Containers that can control the host", doors.Containers, "none"},
+		{"Accounts somebody can use", doors.Accounts, "none"},
+		{"Who may become somebody else", doors.Sudo, "nobody, through sudo"},
+		{"Open to the outside", doors.Ports, "nothing"},
+		{"Containers that can control the host", strong, "none"},
 		{"Services that can control the host", doors.Strong, "none"},
 		{"Changed while nobody was watching", doors.Loose, ""},
 	} {

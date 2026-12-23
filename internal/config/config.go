@@ -38,6 +38,10 @@ type Settings struct {
 	// Proxy is what messages and the model are reached through.
 	Proxy string `toml:"proxy"`
 
+	// ArchiveSources is a file with apt sources to compare hosts with, if not
+	// this machine's own.
+	ArchiveSources string `toml:"archive_sources"`
+
 	Telegram struct {
 		Chat string `toml:"chat"`
 	} `toml:"telegram"`
@@ -169,6 +173,9 @@ func (c *Config) check() error {
 	}
 	if _, err := c.Owner.Key(); err != nil {
 		return errors.New("owner: put in the line that `vigil init` printed on your laptop")
+	}
+	if c.ArchiveSources != "" && !filepath.IsAbs(c.ArchiveSources) {
+		return errors.New("archive_sources: give the full path of the file")
 	}
 	var err error
 	if c.Zone, err = time.LoadLocation(orElse(c.Settings.Zone, "Local")); err != nil {
