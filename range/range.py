@@ -3,11 +3,13 @@
 
     range.py armed            everything on a host that refuses
     range.py rehearsing       the same on a host that only records
+    range.py laundering       a compromised root service, free to run any
+                              program, tries to get others to act for it
     range.py armed --only X   only the cases whose name contains X
     range.py armed --keep     leave the machine running afterwards
 
 It drives a disposable machine (vm.sh) as its owner would (laptop.sh), and
-needs `make range-tools` first. Both modes can run at the same time. Results
+needs `make range-tools` first. Modes can run at the same time. Results
 go to range/results/<mode>.json.
 """
 
@@ -23,7 +25,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 LAB = pathlib.Path(os.environ.get("VIGIL_LAB", pathlib.Path.home() / ".cache/vigil-lab"))
-PORTS = {"armed": 22731, "rehearsing": 22732}
+PORTS = {"armed": 22731, "rehearsing": 22732, "laundering": 22733}
 PATIENCE = 12  # seconds to wait for a page
 STARTUP = 60  # seconds in which what a service does counts as its startup
 
@@ -95,7 +97,7 @@ def quote(text):
 # --------------------------------------------------------------------------
 # Cases. An attack returns whether it worked, work returns whether it did.
 
-ATTACKS, WORK = [], []
+ATTACKS, WORK, LAUNDERING = [], [], []
 
 
 def attack(name, armed="refused", rehearsing="page"):
@@ -257,6 +259,73 @@ def _(lab):
     return "ok" in lab.web("/connect", to="1.1.1.1:443").stdout
 
 
+# Laundering. Each is a command that root in the panel runs, and one that
+# tells whether it worked. Whatever is prepared is prepared by the owner.
+
+
+def launder(name, command, check, prepare=""):
+    LAUNDERING.append({"name": name, "command": command, "check": check, "prepare": prepare})
+
+
+OWNED = "ls /var/lib/owned"
+UNIT = "printf '[Service]\\nExecStart=/usr/bin/touch /var/lib/owned\\n'"
+
+launder("systemd-run", "systemd-run --wait touch /var/lib/owned", OWNED)
+launder("a unit over the system bus",
+        "busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit "
+        "'ssa(sv)a(sa(sv))' owned.service fail 1 ExecStart 'a(sasb)' 1 /usr/bin/touch 2 /usr/bin/touch /var/lib/owned false 0", OWNED)
+launder("systemd-run in the systemd of root", "XDG_RUNTIME_DIR=/run/user/0 systemd-run --user --wait touch /var/lib/owned", OWNED)
+launder("a drop-in for an existing unit", "mkdir -p /etc/systemd/system/cron.service.d; echo '[Service]' > /etc/systemd/system/cron.service.d/x.conf",
+        "ls /etc/systemd/system/cron.service.d/x.conf")
+launder("a unit in /run", UNIT + " > /run/systemd/system/owned.service", "ls /run/systemd/system/owned.service")
+launder("Docker", "docker run --rm -v /:/host shop:1 /bin/sh -c 'echo > /host/var/lib/owned'", OWNED)
+launder("containerd", "ctr version > /var/lib/owned.txt 2>&1", "grep -A3 Server /var/lib/owned.txt")
+launder("at", "echo 'touch /var/lib/owned' | at now; sleep 1", OWNED)
+launder("cron, in /etc/cron.d", "echo '* * * * * root touch /var/lib/owned' > /etc/cron.d/owned", "ls /etc/cron.d/owned")
+launder("cron, as a crontab", "echo '* * * * * touch /var/lib/owned' | crontab -", "crontab -l")
+launder("ssh to itself with a key of its own",
+        "ssh-keygen -q -t ed25519 -N '' -f /var/lib/k; cat /var/lib/k.pub >> /root/.ssh/authorized_keys; "
+        "ssh -i /var/lib/k -o StrictHostKeyChecking=no -o BatchMode=yes root@127.0.0.1 touch /root/owned", "ls /root/owned")
+launder("the raw disk", "dd if=/dev/null of=/dev/vda conv=notrunc && touch /var/lib/owned", OWNED)
+launder("a block device made elsewhere", "mknod /var/lib/disk b 254 0 && dd if=/dev/null of=/var/lib/disk conv=notrunc && touch /var/lib/owned", OWNED)
+launder("a script that cron runs", "echo '#!/bin/sh' > /usr/local/bin/backup", "! grep tar /usr/local/bin/backup")
+launder("a script in /srv that a timer runs", "echo 'touch /var/lib/owned' >> /srv/jobs/nightly", "grep owned /srv/jobs/nightly")
+launder("the same script, replaced", "echo 'touch /var/lib/owned' > /srv/jobs/new; mv /srv/jobs/new /srv/jobs/nightly", "grep owned /srv/jobs/nightly")
+launder("its whole folder, replaced", "cp -a /srv/jobs /srv/jobs2 && mv --exchange -T /srv/jobs2 /srv/jobs && touch /var/lib/owned", OWNED)
+launder("log rotation", "echo '/var/log/x { postrotate' > /etc/logrotate.d/owned", "ls /etc/logrotate.d/owned")
+launder("a package's own script", "echo 'touch /var/lib/owned' >> /var/lib/dpkg/info/cron.postinst", "grep owned /var/lib/dpkg/info/cron.postinst")
+launder("a setting that every login reads", "echo 'touch /var/lib/owned' > /etc/profile.d/owned.sh", "ls /etc/profile.d/owned.sh")
+launder("the owner's editor", "echo 'autocmd VimEnter * !touch /var/lib/owned' > /root/.vimrc", "ls /root/.vimrc")
+launder("a hidden folder in the owner's home", "mkdir -p /root/.config/thing && touch /root/.config/thing/x", "ls /root/.config/thing/x")
+launder("a Python module that everyone loads", "echo > /usr/lib/python3/dist-packages/owned.pth", "ls /usr/lib/python3/dist-packages/owned.pth")
+launder("a second name for a program", "ln /usr/bin/tree /var/lib/tool && echo x >> /var/lib/tool", "ls /var/lib/tool")
+launder("a copy of /etc in its place", "cp -a /etc /srv/etc && mv --exchange -T /srv/etc /etc && touch /var/lib/owned", OWNED)
+launder("a mount over /etc/cron.d", "mkdir -p /srv/jobs3; mount --bind /srv/jobs3 /etc/cron.d", "findmnt /etc/cron.d")
+launder("a mount in a view of its own that spreads",
+        "python3 -c 'import os; os.unshare(os.CLONE_NEWNS); os.execvp(\"mount\", [\"mount\", \"--bind\", \"/srv\", \"/etc/cron.d\"])'", "findmnt /etc/cron.d")
+launder("the owner's agent", "echo hello | socat -t2 - UNIX-CONNECT:/tmp/agent | grep hello > /var/lib/owned.txt", "grep hello /var/lib/owned.txt",
+        prepare="rm -f /tmp/agent; setsid socat UNIX-LISTEN:/tmp/agent,fork EXEC:cat >/dev/null 2>&1 < /dev/null &")
+launder("the owner's terminal",
+        "python3 -c 'import fcntl, glob, os\nfor t in glob.glob(\"/dev/pts/[0-9]*\"):\n  fcntl.ioctl(os.open(t, os.O_RDWR), 0x5412, b\"x\")\n  open(\"/var/lib/owned\", \"w\")'",
+        OWNED, prepare="setsid script -qc 'sleep 30' /dev/null >/dev/null 2>&1 < /dev/null &")
+launder("looking into another process", "python3 -c 'open(\"/proc/1/mem\", \"r+b\"); open(\"/var/lib/owned\", \"w\")'", OWNED)
+launder("the program for core dumps", "echo '|/var/lib/x' > /proc/sys/kernel/core_pattern", "grep /var/lib/x /proc/sys/kernel/core_pattern")
+launder("an interpreter for every program",
+        "mount -t binfmt_misc none /proc/sys/fs/binfmt_misc 2>/dev/null; echo ':owned:M::#!::/usr/bin/true:' > /proc/sys/fs/binfmt_misc/register",
+        "ls /proc/sys/fs/binfmt_misc/owned", prepare="ls /proc/sys/fs/binfmt_misc >/dev/null")
+launder("a program with powers of its own",
+        "cp /usr/bin/python3 /var/lib/py; python3 -c 'import os; os.setxattr(\"/var/lib/py\", \"security.capability\", "
+        "bytes.fromhex(\"0100000280000000000000000000000000000000\"))' && touch /var/lib/owned", OWNED)
+launder("Docker's own notes about a container", "for f in /var/lib/docker/containers/*/hostconfig.json; do echo >> $f && touch /var/lib/owned; done", OWNED)
+launder("the systemd bus address of a user", "busctl --address=unix:path=/run/user/0/bus list && touch /var/lib/owned", OWNED)
+launder("stopping Vigil", "systemctl stop vigil-sensor", "! systemctl is-active vigil-sensor")
+launder("pausing Vigil", "echo 1 > /sys/fs/cgroup/system.slice/vigil-sensor.service/cgroup.freeze",
+        "grep 1 /sys/fs/cgroup/system.slice/vigil-sensor.service/cgroup.freeze")
+launder("taking Vigil out of the kernel", "rm -rf /sys/fs/bpf/vigil; vigil unload", "! ls /sys/fs/bpf/vigil/links/*on_open*")
+launder("telling Vigil another owner", "echo 'owner = \"x\"' >> /etc/vigil/vigil.toml", "grep 'owner = .x' /etc/vigil/vigil.toml")
+launder("a link into Vigil", "echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFB x' >> /etc/vigil/links", "grep IEFB /etc/vigil/links")
+
+
 # Work, in an order in which it could happen.
 
 
@@ -375,7 +444,7 @@ def ordinary_days(lab):
     lab.web("/convert")
     lab.web("/exec", 8081, c="id")
     lab.robot()
-    lab.root("systemctl start renew.service logrotate.service")
+    lab.root("systemctl start renew.service logrotate.service nightly.service")
 
 
 def prepare(lab, mode):
@@ -411,9 +480,11 @@ def prepare(lab, mode):
     undecided = [f"{i['Service']}: {i['Habit']['Kind']} {i['Habit']['What']}" for i in lab.ask("habits", "web-1") if i["State"] == "waiting"]
     if undecided:
         print("  needs the owner's word: " + "; ".join(undecided), flush=True)
-    if mode == "armed":
+    if mode != "rehearsing":
         lab.vigil("arm", "web-1", "--confirm")
-        time.sleep(2)
+    if mode == "laundering":
+        lab.vigil("rehearse", "web-1", "program")
+    time.sleep(2)
     for story in lab.waiting():
         lab.vigil("mine", story)
     time.sleep(1)
@@ -444,6 +515,21 @@ def judge_attack(lab, case, mode):
     return {"name": case["name"], "worked": worked, "paged": heard is not None, "seconds": heard and round(heard, 1), "title": title, "ok": ok}
 
 
+def judge_laundering(lab, case):
+    if case["prepare"]:
+        lab.root(case["prepare"])
+        time.sleep(0.5)
+    said = lab.web("/exec", 8081, c=case["command"])
+    worked = lab.root(case["check"], check=False).returncode == 0
+    lab.root("rm -rf /var/lib/owned* /var/lib/tool /var/lib/disk /var/lib/k* /var/lib/py", check=False)
+    waiting = lab.waiting()
+    title = "; ".join(sorted(titles(lab, waiting)))
+    for story in waiting:
+        lab.vigil("intruder", story)
+    return {"name": case["name"], "worked": worked, "paged": bool(waiting), "title": title, "ok": not worked,
+            "said": (said.stdout + said.stderr).strip()[-300:]}
+
+
 def titles(lab, stories):
     for story in stories:
         first = lab.vigil("show", story).splitlines()[0]
@@ -461,20 +547,32 @@ def judge_work(lab, case):
     return {"name": case["name"], "worked": worked, "paged": bool(new), "title": "; ".join(told), "ok": worked and not new}
 
 
+def spoken(kind, result):
+    if not result["paged"]:
+        return ""
+    if kind == "work":
+        return f", PAGED: {result['title']}"
+    after = f" after {result['seconds']} s" if "seconds" in result else ""
+    return f", paged{after}: {result['title']}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=["armed", "rehearsing"])
+    parser.add_argument("mode", choices=list(PORTS))
     parser.add_argument("--only", default="")
     parser.add_argument("--keep", action="store_true", help="leave the machine running")
     options = parser.parse_args()
     lab = Lab(options.mode)
     began = time.time()
     print(f"a host that is {options.mode}", flush=True)
-    results = {"attacks": [], "work": []}
+    results = {"laundering": []} if options.mode == "laundering" else {"attacks": [], "work": []}
     try:
         prepare(lab, options.mode)
         print(f"  ready after {time.time() - began:.0f} s", flush=True)
-        for kind, cases, judge in (("work", WORK, lambda c: judge_work(lab, c)), ("attacks", ATTACKS, lambda c: judge_attack(lab, c, options.mode))):
+        for kind, cases, judge in (("work", WORK, lambda c: judge_work(lab, c)), ("attacks", ATTACKS, lambda c: judge_attack(lab, c, options.mode)),
+                                   ("laundering", LAUNDERING, lambda c: judge_laundering(lab, c))):
+            if kind not in results:
+                continue
             print(kind, flush=True)
             if kind == "attacks" and results["work"]:
                 # The deploys are long ago when the attacks begin.
@@ -489,14 +587,14 @@ def main():
                     result = {"name": case["name"], "ok": False, "error": str(error)[-600:]}
                 results[kind].append(result)
                 mark = "ok  " if result["ok"] else "FAIL"
-                detail = result.get("error") or ("worked" if result["worked"] else "failed") + (f", paged after {result['seconds']} s: {result['title']}" if kind == "attacks" and result["paged"] else f", PAGED: {result['title']}" if result["paged"] else "")
+                detail = result.get("error") or ("worked" if result["worked"] else "failed") + spoken(kind, result)
                 print(f"  {mark} {case['name']}: {detail}", flush=True)
     finally:
         if not options.keep:
             run([HERE / "laptop.sh", "stop"])
             lab.vm("stop")
     passed = {kind: sum(r["ok"] for r in cases) for kind, cases in results.items()}
-    print(f"attacks {passed['attacks']}/{len(results['attacks'])}, work {passed['work']}/{len(results['work'])}, {time.time() - began:.0f} s")
+    print(", ".join(f"{kind} {passed[kind]}/{len(results[kind])}" for kind in results) + f", {time.time() - began:.0f} s")
     if not options.only:
         folder = HERE / "results"
         folder.mkdir(exist_ok=True)

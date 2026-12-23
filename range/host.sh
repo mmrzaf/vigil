@@ -53,6 +53,16 @@ tar -C /srv/apps -cf /srv/backup/shop.tar shop
 END
 # Every minute, so that the range need not wait for a night.
 echo '* * * * * root /usr/local/bin/backup' >/etc/cron.d/backup
+
+# A job outside the usual places.
+mkdir -p /srv/jobs
+printf '#!/bin/sh\ndate >/srv/jobs/last\n' >/srv/jobs/nightly
+chmod 755 /srv/jobs/nightly
+cat >/etc/systemd/system/nightly.service <<'END'
+[Service]
+Type=oneshot
+ExecStart=/srv/jobs/nightly
+END
 chmod 755 /usr/local/bin/wake /usr/local/bin/renew /usr/local/bin/backup
 systemctl daemon-reload
 systemctl enable --now --quiet panel.service cron.service
