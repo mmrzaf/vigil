@@ -209,6 +209,14 @@ struct asker {
 	struct step chain[STEPS];
 };
 
+// A change of author for everything that runs for an origin.
+struct relabelling {
+	__u64 from;
+	struct author to;
+	// How many tasks the last pass changed.
+	__u64 changed;
+};
+
 // How much one author has reported lately, and how much was left out.
 struct budget {
 	__u64 since;

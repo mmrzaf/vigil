@@ -26,7 +26,11 @@ import (
 // PinFolder is where the programs and maps outlive the sensor.
 const PinFolder = "/sys/fs/bpf/vigil"
 
-const labelProgram = "label_running"
+// These run when asked and are not attached to anything.
+const (
+	labelProgram   = "label_running"
+	relabelProgram = "relabel_origin"
+)
 
 //go:embed vigil.bpf.o
 var object []byte
@@ -165,7 +169,7 @@ func (k *Kernel) attach(folder string) error {
 	})
 	version := fmt.Sprintf("%s-%d", build(), time.Now().UnixNano())
 	for _, name := range names {
-		if name == labelProgram {
+		if name == labelProgram || name == relabelProgram {
 			continue
 		}
 		program := k.collection.Programs[name]
@@ -224,19 +228,48 @@ func Unload() error {
 }
 
 // LabelRunning gives every unlabelled process the label of its control group.
-func (k *Kernel) LabelRunning() error {
-	iterator, err := link.AttachIter(link.IterOptions{Program: k.collection.Programs[labelProgram]})
+func (k *Kernel) LabelRunning() error { return k.pass(labelProgram) }
+
+// relabelPasses bounds how often Relabel looks for new processes of an author
+// that keeps making them.
+const relabelPasses = 20
+
+// Relabel gives everything that runs for one login another author.
+func (k *Kernel) Relabel(from uint64, to Author) error {
+	order := relabelling{From: from, To: to}
+	defer put(k, "relabel", uint32(0), relabelling{}) //nolint:errcheck // An old order without effect.
+	for range relabelPasses {
+		if err := put(k, "relabel", uint32(0), order); err != nil {
+			return err
+		}
+		if err := k.pass(relabelProgram); err != nil {
+			return err
+		}
+		var done relabelling
+		if err := k.collection.Maps["relabel"].Lookup(uint32(0), &done); err != nil {
+			return fmt.Errorf("read how many processes changed: %w", err)
+		}
+		if done.Changed == 0 {
+			return nil
+		}
+	}
+	return errors.New("the login keeps starting processes faster than they can be labelled")
+}
+
+// pass runs a program once over every task.
+func (k *Kernel) pass(name string) error {
+	iterator, err := link.AttachIter(link.IterOptions{Program: k.collection.Programs[name]})
 	if err != nil {
-		return fmt.Errorf("attach the labelling pass: %w", err)
+		return fmt.Errorf("attach %s: %w", name, err)
 	}
 	defer iterator.Close()
 	run, err := iterator.Open()
 	if err != nil {
-		return fmt.Errorf("start the labelling pass: %w", err)
+		return fmt.Errorf("start %s: %w", name, err)
 	}
 	defer run.Close()
 	if _, err := io.Copy(io.Discard, run); err != nil {
-		return fmt.Errorf("label the running processes: %w", err)
+		return fmt.Errorf("run %s: %w", name, err)
 	}
 	return nil
 }

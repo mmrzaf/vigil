@@ -196,6 +196,13 @@ struct {
 	__type(value, struct connection);
 } connections SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct relabelling);
+} relabel SEC(".maps");
+
 struct repeat_key {
 	__u64 origin;
 	__u64 what;
@@ -545,6 +552,31 @@ int label_running(struct bpf_iter__task *ctx)
 		return 0;
 	}
 	author_of_group(group_of(task), &state->author);
+	return 0;
+}
+
+// Give everything that runs for one origin another author. The sensor repeats
+// this until a pass finds nothing, because tasks may be made while it runs.
+SEC("iter/task")
+int relabel_origin(struct bpf_iter__task *ctx)
+{
+	struct task_struct *task = ctx->task;
+	struct relabelling *order;
+	struct task_state *state;
+	__u32 zero = 0;
+
+	order = bpf_map_lookup_elem(&relabel, &zero);
+	if (!task || !order || !order->from)
+		return 0;
+	state = bpf_task_storage_get(&tasks, task, 0, 0);
+	if (!state || state->author.origin != order->from ||
+	    (state->author.kind == order->to.kind && state->author.origin == order->to.origin))
+		return 0;
+	// Only logins change hands. A service is what its control group is.
+	if (state->author.kind == AUTHOR_SERVICE && !(state->author.flags & AUTHOR_FIXED))
+		return 0;
+	state->author = order->to;
+	__sync_fetch_and_add(&order->changed, 1);
 	return 0;
 }
 

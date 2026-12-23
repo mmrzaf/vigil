@@ -241,6 +241,12 @@ type rawAsker struct {
 	Chain   [steps]rawStep
 }
 
+type relabelling struct {
+	From    uint64
+	To      Author
+	Changed uint64
+}
+
 type budget struct {
 	Since   uint64
 	Used    uint64

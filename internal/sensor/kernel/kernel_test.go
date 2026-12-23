@@ -28,6 +28,7 @@ func TestTypesHaveTheLayoutOfTheKernelPrograms(t *testing.T) {
 		"fact":        rawFact{},
 		"asker":       rawAsker{},
 		"budget":      budget{},
+		"relabelling": relabelling{},
 	} {
 		var layout *btf.Struct
 		if err := spec.Types.TypeByName(name, &layout); err != nil {
