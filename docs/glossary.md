@@ -1,0 +1,45 @@
+# Glossary
+
+The words Vigil uses, in the code, the commands and the messages. Each concept has one name.
+
+**Host**: a server Vigil protects. *Avoid:* machine, target, endpoint.
+
+**Owner**: the person the host belongs to, known by the key made with `vigil init`. *Avoid:* admin, operator, user.
+
+**Author**: who a process is acting for: the owner, a stranger, a service or the system itself. Becoming root does not change it. *Avoid:* actor, principal, subject.
+
+**Stranger**: the author of a login whose key the owner has not approved, or whose approved key came from a place nobody has confirmed. *Avoid:* attacker, unknown user.
+
+**Service**: a systemd unit or a container that runs on the host. *Avoid:* app, workload, process group.
+
+**Deployer**: a service the owner allows to change containers, such as a pipeline worker. *Avoid:* CI, runner.
+
+**Door**: a file or folder that decides who can get in or what runs later: keys, accounts, sudo rules, login configuration, units, scheduled jobs, programs on the path. *Avoid:* sensitive file, asset.
+
+**Guarded socket**: a local socket that can make a trusted process act for the caller, such as Docker's or systemd's.
+
+**Habit**: something a service has been seen to do and may keep doing: a program it runs, a guarded socket it uses, whether it talks to the internet. *Avoid:* baseline, profile, whitelist.
+
+**Rule**: one kind of refusal the kernel can make. A rule is *off*, *rehearsing* or *armed*. *Avoid:* policy, detection.
+
+**Rehearsing**: a rule records what it would have refused and refuses nothing.
+
+**Armed**: a rule refuses.
+
+**Fact**: one thing that happened on a host, or was refused, with its author. *Avoid:* event, log line, observation.
+
+**Journal**: an append-only, signed and hash-chained list of entries by one writer. *Avoid:* log, audit trail.
+
+**Sensor**: the part of Vigil on a host that has root and no network. It writes the host's journal.
+
+**Node**: the part of Vigil that has network and no root. Hosts run one, and so does the owner's laptop. *Avoid:* agent, collector, hub.
+
+**Link**: the connection over which two nodes copy each other's journals.
+
+**Story**: everything one author did in one go, with one verdict. *Avoid:* incident, alert, finding.
+
+**Verdict**: what a story deserves: *quiet* (recorded), *notice* (a silent message) or *page* (a message that makes a sound).
+
+**Answer**: a decision signed by the owner, such as "that was me" or "arm this rule". *Avoid:* command, approval, acknowledgement.
+
+**Place**: the network a login came from. A place is known once the owner confirms it.
