@@ -117,6 +117,14 @@ struct {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 8192);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, struct name_key);
+	__type(value, __u32);
+} named_doors SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 1024);
 	__type(key, struct inode_key);
 	__type(value, __u32);
@@ -772,20 +780,25 @@ static __always_inline bool in_proc_sys(struct dentry *dentry)
 	return name[0] == 's' && name[1] == 'y' && name[2] == 's';
 }
 
-// The class of the door this inode, or the folder holding it, belongs to.
-static __always_inline __u32 door_class(struct inode *inode, struct inode *folder)
+// The class of a door known by itself: by its name in its folder, or by its
+// inode, which also finds it through another link.
+static __always_inline __u32 class_of_file(struct dentry *dentry, struct inode *folder)
 {
-	__u32 *class;
+	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+	struct name_key name = {};
 	struct inode_key key;
+	__u32 *class;
 
-	if (inode) {
-		key = key_of(inode);
-		class = bpf_map_lookup_elem(&doors, &key);
+	if (folder) {
+		name.folder = key_of(folder);
+		bpf_probe_read_kernel_str(name.name, sizeof(name.name),
+					  BPF_CORE_READ(dentry, d_name.name));
+		class = bpf_map_lookup_elem(&named_doors, &name);
 		if (class)
 			return *class;
 	}
-	if (folder) {
-		key = key_of(folder);
+	if (inode) {
+		key = key_of(inode);
 		class = bpf_map_lookup_elem(&doors, &key);
 		if (class)
 			return *class;
@@ -793,12 +806,25 @@ static __always_inline __u32 door_class(struct inode *inode, struct inode *folde
 	return 0;
 }
 
-struct door_change {
-	__u32 op;
-	__u32 class;
-	__u32 detail;
+// The class of a folder all of whose entries are doors.
+static __always_inline __u32 class_of_folder(struct inode *folder)
+{
 	struct inode_key key;
-};
+	__u32 *class;
+
+	if (!folder)
+		return 0;
+	key = key_of(folder);
+	class = bpf_map_lookup_elem(&doors, &key);
+	return class ? *class : 0;
+}
+
+static __always_inline __u32 door_class(struct dentry *dentry, struct inode *folder)
+{
+	__u32 class = class_of_file(dentry, folder);
+
+	return class ? class : class_of_folder(folder);
+}
 
 static __always_inline __u32 decide_door(const struct author *author,
 					 const struct service *service, __u32 class,
@@ -809,7 +835,7 @@ static __always_inline __u32 decide_door(const struct author *author,
 		return OUTCOME_SEEN;
 	// A control group nobody has looked at yet belongs to a unit or a
 	// container that a trusted process just created.
-	if (!service || (service->doors & (1U << (class & 31))))
+	if (!service || class == DOOR_CONFIG || (service->doors & (1U << (class & 31))))
 		return OUTCOME_SEEN;
 	*rule = RULE_DOORS;
 	return decide_habit(RULE_DOORS, service, false);
@@ -821,17 +847,21 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 				       struct dentry *to_dentry)
 {
 	struct inode *dir = BPF_CORE_READ(folder, dentry, d_inode);
-	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+	struct inode *to_dir = to ? BPF_CORE_READ(to, dentry, d_inode) : NULL;
 	struct author author;
 	struct service *service;
 	struct fact *fact;
 	__u32 class, outcome, rule = RULE_NONE, kind = FACT_DOOR;
 
 	current_author(&author);
-	class = door_class(inode, dir);
+	// What replaces a file matters more than the folder it happens in.
+	class = to ? class_of_file(to_dentry, to_dir) : 0;
+	if (!class)
+		class = class_of_file(dentry, dir);
 	if (!class && to)
-		class = door_class(BPF_CORE_READ(to_dentry, d_inode),
-				   BPF_CORE_READ(to, dentry, d_inode));
+		class = class_of_folder(to_dir);
+	if (!class)
+		class = class_of_folder(dir);
 
 	if (is_restricted_stranger(&author)) {
 		if (in_temporary(BPF_CORE_READ(folder, dentry)) &&
@@ -842,9 +872,10 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 		if (!class)
 			kind = FACT_WRITE;
 	} else {
-		if (!class)
-			return 0;
 		service = service_of(&author);
+		// A file made with the setuid bit from the start, on the host.
+		if (!class && (op != DOOR_MODE || (service && (service->flags & SERVICE_CONTAINER))))
+			return 0;
 		outcome = decide_door(&author, service, class, &rule);
 	}
 	if (!outcome)
@@ -875,11 +906,22 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 	return answer(outcome);
 }
 
+static __always_inline bool runs_as_owner(umode_t mode)
+{
+	return (mode & S_ISUID) || ((mode & S_ISGID) && (mode & S_IXGRP));
+}
+
 SEC("lsm/path_mknod")
 int BPF_PROG(on_mknod, const struct path *dir, struct dentry *dentry, umode_t mode,
 	     unsigned int dev, int ret)
 {
-	return ret ? ret : change_name(DOOR_CREATED, dir, dentry, NULL, NULL);
+	__u32 type = mode & S_IFMT;
+
+	if (ret)
+		return ret;
+	return change_name((!type || type == S_IFREG) && runs_as_owner(mode) ? DOOR_MODE :
+									       DOOR_CREATED,
+			   dir, dentry, NULL, NULL);
 }
 
 SEC("lsm/path_mkdir")
@@ -932,7 +974,7 @@ static __always_inline int change_file(__u32 op, const struct path *path, bool g
 	__u32 class, outcome, rule = RULE_NONE, kind = FACT_DOOR;
 
 	current_author(&author);
-	class = door_class(inode, BPF_CORE_READ(dentry, d_parent, d_inode));
+	class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode));
 
 	if (is_restricted_stranger(&author)) {
 		if (in_temporary(dentry) && !gives_power)
@@ -978,8 +1020,7 @@ int BPF_PROG(on_chmod, const struct path *path, umode_t mode, int ret)
 	if (ret)
 		return ret;
 	before = BPF_CORE_READ(path, dentry, d_inode, i_mode);
-	gives_power = (before & S_IFMT) == S_IFREG &&
-		      ((mode & S_ISUID) || ((mode & S_ISGID) && (mode & S_IXGRP)));
+	gives_power = (before & S_IFMT) == S_IFREG && runs_as_owner(mode);
 	return change_file(DOOR_MODE, path, gives_power);
 }
 
@@ -1081,7 +1122,12 @@ int BPF_PROG(on_open, struct file *file, int ret)
 
 	inode = file->f_inode;
 	mode = BPF_CORE_READ(inode, i_mode);
-	class = writes ? door_class(inode, BPF_CORE_READ(file, f_path.dentry, d_parent, d_inode)) : 0;
+	class = 0;
+	if (writes) {
+		struct dentry *dentry = BPF_CORE_READ(file, f_path.dentry);
+
+		class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode));
+	}
 
 	if (author.kind == AUTHOR_STRANGER) {
 		if (!is_restricted_stranger(&author))

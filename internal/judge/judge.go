@@ -151,11 +151,13 @@ var Table = []Line{
 		if len(f.Door.Details) == 0 {
 			return f.Door.Change == fact.Added
 		}
-		return slices.ContainsFunc(f.Door.Details, func(d fact.Detail) bool { return d.Change == fact.Added })
+		return slices.ContainsFunc(f.Door.Details, func(d fact.Detail) bool {
+			return d.Change != fact.Removed && slices.Contains(waysInDetails, d.What)
+		})
 	}},
 	{"weaker-login", Notice, "Logging in became easier.", func(f fact.Fact) bool {
 		return f.Kind == fact.DoorChanged && f.Door != nil && f.Door.Class == fact.LoginRule &&
-			slices.ContainsFunc(f.Door.Details, func(d fact.Detail) bool { return d.What == Weaker })
+			slices.ContainsFunc(f.Door.Details, func(d fact.Detail) bool { return d.What == fact.WeakerDetail })
 	}},
 	{"new-public-port", Notice, "A port was opened to the internet.", func(f fact.Fact) bool {
 		return f.Kind == fact.PortOpened && public(f) && !serving(f)
@@ -168,16 +170,14 @@ var Table = []Line{
 	}},
 }
 
-// Weaker marks a detail of a login rule that lets more people in than before.
-const Weaker = "weaker"
-
 var (
 	controlSockets = []fact.SocketClass{fact.Docker, fact.Containerd, fact.Systemd}
 	controlPowers  = []string{
 		"sys_admin", "sys_module", "sys_rawio", "sys_ptrace", "sys_boot", "mac_admin", "mac_override",
 		"bpf", "perfmon", "net_admin", "raw-disk", "kernel-settings", "control-groups",
 	}
-	waysIn = []fact.DoorClass{fact.Keys, fact.Accounts, fact.Sudo, fact.Setuid}
+	waysIn        = []fact.DoorClass{fact.Keys, fact.Accounts, fact.Sudo, fact.Setuid}
+	waysInDetails = []fact.What{fact.KeyDetail, fact.AccountDetail, fact.MemberDetail, fact.SudoDetail, fact.SetuidDetail}
 )
 
 func kind(k fact.Kind) func(fact.Fact) bool {

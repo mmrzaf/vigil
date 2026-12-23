@@ -14,8 +14,8 @@ func TestTheTable(t *testing.T) {
 		return fact.Fact{Kind: fact.DoorChanged, Author: author(who), Outcome: outcome,
 			Door: &fact.Door{Class: class, Change: fact.Modified, Path: "/x", Details: details}}
 	}
-	added := fact.Detail{Change: fact.Added, What: "key", Name: "k"}
-	removed := fact.Detail{Change: fact.Removed, What: "key", Name: "k"}
+	added := fact.Detail{Change: fact.Added, What: fact.KeyDetail, Name: "k"}
+	removed := fact.Detail{Change: fact.Removed, What: fact.KeyDetail, Name: "k"}
 	login := func(who fact.AuthorKind, why fact.LoginReason, failures int) fact.Fact {
 		return fact.Fact{Kind: fact.LoginStarted, Author: author(who), Login: &fact.Login{Why: why, Failures: failures}}
 	}
@@ -51,7 +51,9 @@ func TestTheTable(t *testing.T) {
 		"owner removes a key":                 {door(fact.Owner, fact.Keys, fact.Seen, removed), Quiet, "ordinary"},
 		"an upgrade replaces a program":       {door(fact.System, fact.Programs, fact.Seen), Quiet, "ordinary"},
 		"a package adds an account":           {door(fact.System, fact.Accounts, fact.Seen, added), Notice, "new-way-in"},
-		"owner lets passwords in":             {door(fact.Owner, fact.LoginRule, fact.Seen, fact.Detail{What: Weaker}), Notice, "weaker-login"},
+		"a package adds a service account":    {door(fact.System, fact.Accounts, fact.Seen, fact.Detail{Change: fact.Added, What: fact.ServiceAccount}), Quiet, "ordinary"},
+		"an account becomes root":             {door(fact.Owner, fact.Accounts, fact.Seen, fact.Detail{Change: fact.Modified, What: fact.AccountDetail}), Notice, "new-way-in"},
+		"owner lets passwords in":             {door(fact.Owner, fact.LoginRule, fact.Seen, fact.Detail{What: fact.WeakerDetail}), Notice, "weaker-login"},
 		"owner deploys":                       {container(fact.Owner), Quiet, "ordinary"},
 		"a pipeline deploys":                  {container(fact.Service), Quiet, "ordinary"},
 		"owner starts a privileged container": {container(fact.Owner, "privileged"), Notice, "container-as-root"},

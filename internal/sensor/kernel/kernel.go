@@ -363,6 +363,11 @@ func (k *Kernel) AllowProgram(key ProgramKey, accepted uint32) error {
 // SetDoors replaces the doors, by class.
 func (k *Kernel) SetDoors(doors map[InodeKey]uint32) error { return replace(k, "doors", doors) }
 
+// SetNamedDoors replaces the doors that are known by folder and name.
+func (k *Kernel) SetNamedDoors(doors map[NameKey]uint32) error {
+	return replace(k, "named_doors", doors)
+}
+
 // SetSockets replaces the known local sockets, by class.
 func (k *Kernel) SetSockets(sockets map[InodeKey]uint32) error {
 	return replace(k, "sockets", sockets)

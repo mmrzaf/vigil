@@ -83,6 +83,10 @@ const (
 	DoorLinked  uint32 = 7
 )
 
+// DoorConfig is the class of doors that are recorded and never refused. The
+// other classes are the sensor's to number, up to 31.
+const DoorConfig uint32 = 1
+
 // Why a program start was reported.
 const (
 	ProgramNew       uint32 = 1 << 0
@@ -158,6 +162,23 @@ type InodeKey struct {
 	Inode  uint64
 	Device uint32
 	_      uint32
+}
+
+// NameKey names a file by its folder and name.
+type NameKey struct {
+	Folder InodeKey
+	Name   [nameLen]byte
+}
+
+// NewNameKey returns the key for a name in a folder. It reports false for a
+// name too long to be kept.
+func NewNameKey(folder InodeKey, name string) (NameKey, bool) {
+	key := NameKey{Folder: folder}
+	if len(name) >= nameLen {
+		return key, false
+	}
+	copy(key.Name[:], name)
+	return key, true
 }
 
 // ProgramKey names a program a service may start.

@@ -13,6 +13,10 @@
 #define ARGS 5
 #define STEPS 6
 
+// The class of doors that are recorded and never refused. The other classes
+// belong to the sensor.
+#define DOOR_CONFIG 1
+
 enum author_kind {
 	AUTHOR_NONE = 0,
 	AUTHOR_SYSTEM = 1,
@@ -142,6 +146,13 @@ struct inode_key {
 	__u64 inode;
 	__u32 device;
 	__u32 pad;
+};
+
+// A file known by its folder and name, so that it stays a door when it is
+// replaced by another file, and before it exists.
+struct name_key {
+	struct inode_key folder;
+	char name[NAME_LEN];
 };
 
 // What a service does while starting, and what the runtime runs inside it on

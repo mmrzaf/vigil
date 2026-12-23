@@ -9,19 +9,6 @@ import (
 	"github.com/mmrzaf/vigil/internal/fact"
 )
 
-// What a detail of a door is about.
-const (
-	KeyDetail     = "key"
-	AccountDetail = "account"
-	MemberDetail  = "member"
-	SudoDetail    = "sudo"
-	UnitDetail    = "unit"
-	JobDetail     = "job"
-	SettingDetail = "setting"
-	SetuidDetail  = "setuid"
-	WeakerDetail  = "weaker"
-)
-
 // Say returns one sentence that tells what happened, for people.
 func Say(f fact.Fact) string {
 	done, attempt := phrase(f)
@@ -150,30 +137,36 @@ func phraseDetail(d fact.Detail) string {
 		return before + show(d.Extra) + after
 	}
 	switch d.What {
-	case KeyDetail:
+	case fact.KeyDetail:
 		return verb + " SSH key " + quote(d.Name) + extra(" for ", "")
-	case AccountDetail:
+	case fact.AccountDetail:
 		return verb + " account " + show(d.Name) + extra(" (", ")")
-	case MemberDetail:
+	case fact.MemberDetail:
 		if d.Change == fact.Removed {
 			return verb + " " + show(d.Name) + extra(" from the group ", "")
 		}
 		return verb + " " + show(d.Name) + extra(" to the group ", "")
-	case SudoDetail:
+	case fact.SudoDetail:
 		return verb + " sudo rule " + quote(d.Name)
-	case UnitDetail:
+	case fact.UnitDetail:
 		return verb + " systemd unit " + show(d.Name) + extra(", which runs ", "")
-	case JobDetail:
+	case fact.JobDetail:
 		return verb + " scheduled job " + quote(d.Name)
-	case SetuidDetail:
+	case fact.SetuidDetail:
 		if d.Change == fact.Removed {
 			return show(d.Name) + " no longer runs as root for everyone"
 		}
 		return "Made " + show(d.Name) + " run as root for everyone"
-	case WeakerDetail:
+	case fact.WeakerDetail:
 		return "Made logging in easier: " + show(d.Name)
-	case SettingDetail:
+	case fact.SettingDetail:
 		return verb + " a login setting: " + show(d.Name)
+	case fact.PreloadDetail:
+		return verb + " " + show(d.Name) + ", which is loaded into every program"
+	case fact.ServiceAccount:
+		return verb + " service account " + show(d.Name) + extra(" (", ")")
+	case fact.GroupMember:
+		return verb + " " + show(d.Name) + extra(", member of ", "")
 	}
 	return verb + " " + show(d.Name) + extra(" (", ")")
 }
@@ -343,7 +336,7 @@ func className(class fact.DoorClass) string {
 		fact.Keys: "SSH keys", fact.Accounts: "accounts", fact.Sudo: "sudo rules",
 		fact.LoginRule: "login settings", fact.Units: "systemd units", fact.Jobs: "scheduled jobs",
 		fact.Programs: "programs", fact.Libraries: "library loading", fact.Startup: "shell startup",
-		fact.Deploys: "deployment files", fact.Boot: "boot and kernel settings", fact.Firewall: "firewall",
+		fact.Deploys: "deployment files", fact.Boot: "boot and kernel settings", fact.Sources: "package sources", fact.Firewall: "firewall",
 		fact.Setuid: "runs as root for everyone", fact.Self: "Vigil's own files",
 	}[class]
 }

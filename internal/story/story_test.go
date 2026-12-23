@@ -56,7 +56,7 @@ func addKey(who fact.Author, outcome fact.Outcome) fact.Fact {
 	f := fact.Fact{Kind: fact.DoorChanged, Author: who, Outcome: outcome, Rule: fact.RuleStranger,
 		Door: &fact.Door{Class: fact.Keys, Change: fact.Modified, Path: "/root/.ssh/authorized_keys"}}
 	if outcome != fact.Refused {
-		f.Door.Details = []fact.Detail{{Change: fact.Added, What: KeyDetail, Name: "ops@box", Extra: "root"}}
+		f.Door.Details = []fact.Detail{{Change: fact.Added, What: fact.KeyDetail, Name: "ops@box", Extra: "root"}}
 	}
 	return f
 }
@@ -153,7 +153,7 @@ func TestADeployIsAQuietStory(t *testing.T) {
 func TestSomethingNobodySaw(t *testing.T) {
 	check(t, newTeller().tell(fact.Fact{Kind: fact.DoorChanged, Author: nobody, Loose: true, Outcome: fact.Seen,
 		Door: &fact.Door{Class: fact.Accounts, Change: fact.Modified, Path: "/etc/passwd",
-			Details: []fact.Detail{{Change: fact.Added, What: AccountDetail, Name: "support", Extra: "root rights"}}}}), `
+			Details: []fact.Detail{{Change: fact.Added, What: fact.AccountDetail, Name: "support", Extra: "root rights"}}}}), `
 🔴 web-1 · Something changed while nobody was watching
 Added account support (root rights).
 14:32

@@ -127,6 +127,7 @@ const (
 	Startup   DoorClass = "startup"
 	Deploys   DoorClass = "deploys"
 	Boot      DoorClass = "boot"
+	Sources   DoorClass = "sources"
 	Firewall  DoorClass = "firewall"
 	Config    DoorClass = "config"
 	Setuid    DoorClass = "setuid"
@@ -157,10 +158,30 @@ type Door struct {
 	Details []Detail `json:"details,omitempty"`
 }
 
+// What a detail is about.
+type What string
+
+const (
+	KeyDetail     What = "key"
+	AccountDetail What = "account"
+	MemberDetail  What = "member"
+	SudoDetail    What = "sudo rule"
+	UnitDetail    What = "unit"
+	JobDetail     What = "job"
+	SetuidDetail  What = "setuid"
+	SettingDetail What = "setting"
+	// WeakerDetail is a login setting that lets more people in than before.
+	WeakerDetail  What = "weaker setting"
+	PreloadDetail What = "preloaded library"
+	// Accounts and memberships that open no way in.
+	ServiceAccount What = "service account"
+	GroupMember    What = "group member"
+)
+
 // Detail is one item inside a door.
 type Detail struct {
 	Change Change `json:"change"`
-	What   string `json:"what"`
+	What   What   `json:"what"`
 	Name   string `json:"name"`
 	Extra  string `json:"extra,omitempty"`
 }
@@ -365,7 +386,7 @@ func (f *Fact) trim() {
 		d.Details = limit(d.Details)
 		cut(&d.Path, &d.From)
 		for i := range d.Details {
-			cut(&d.Details[i].Name, &d.Details[i].Extra, &d.Details[i].What)
+			cut(&d.Details[i].Name, &d.Details[i].Extra)
 		}
 	}
 	if p := f.Program; p != nil {
