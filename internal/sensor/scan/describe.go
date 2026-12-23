@@ -216,6 +216,32 @@ func (k Key) Limited() bool {
 	return k.Command != "" || strings.Contains(","+k.Options+",", ",restrict,")
 }
 
+// HeldKey is a key and the account it opens.
+type HeldKey struct {
+	Account string
+	Key     Key
+}
+
+// Keys returns every key that opens an account, as the doors have it.
+func (h Host) Keys(doors []Door) []HeldKey {
+	var keys []HeldKey
+	for _, d := range doors {
+		if d.Class != fact.Keys || !strings.Contains(path.Base(d.Path), "authorized_keys") {
+			continue
+		}
+		content, err := h.read(d.Path)
+		if err != nil {
+			continue
+		}
+		for line := range lines(content) {
+			if key, ok := ParseKey(line); ok {
+				keys = append(keys, HeldKey{Account: keyOwner(d.Path), Key: key})
+			}
+		}
+	}
+	return keys
+}
+
 var keyTypes = []string{
 	"ssh-ed25519", "ssh-rsa", "ssh-dss", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
 	"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com",

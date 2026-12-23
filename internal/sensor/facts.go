@@ -3,6 +3,7 @@ package sensor
 import (
 	"context"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/fact"
@@ -47,6 +48,9 @@ func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
 		f.Target = &fact.Target{Program: orElse(k.Path, k.Name)}
 	case kernel.FactWrite:
 		f.Kind, f.Path = fact.FileWritten, path.Join(k.Path, k.Name)
+		if slices.Contains(greetings, f.Path) {
+			return
+		}
 	case kernel.FactRead:
 		f.Kind, f.Path = fact.FileRead, k.Path
 	case kernel.FactNamespace:
@@ -60,6 +64,9 @@ func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
 	}
 	s.recordOnce(repeatKey(f), f)
 }
+
+// greetings are written by the login itself, on behalf of whoever logs in.
+var greetings = []string{"/run/motd.dynamic.new", "/run/motd.dynamic"}
 
 func repeatKey(f fact.Fact) string {
 	return string(f.Kind) + "\x00" + string(f.Outcome) + "\x00" + f.Author.Name + "\x00" + f.Author.Origin + "\x00" + story.Say(f)

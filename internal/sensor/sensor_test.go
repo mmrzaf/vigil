@@ -107,11 +107,38 @@ func door(author kernel.Author, op, class uint32, outcome kernel.Outcome, path, 
 
 func (w *world) stranger() kernel.Author {
 	w.t.Helper()
+	if w.sensor.book.Hosts["web-1"] == nil {
+		w.enrol()
+	}
 	auth, _ := publicKey("intruder")
 	w.must(w.login(650, "deploy", "203.0.113.9", auth))
 	a := w.kernel.authors[650]
 	a.Flags = 0
 	return a
+}
+
+func TestLoginsDuringSetupAreJudgedWhenTheOwnerSpeaks(t *testing.T) {
+	w := newWorld(t).start()
+	known, _ := publicKey("laptop")
+	other, _ := publicKey("intruder")
+	w.must(w.login(640, "deploy", "198.51.100.9", known))
+	w.must(w.login(641, "deploy", "203.0.113.9", other))
+	for _, f := range w.of(fact.LoginStarted) {
+		if f.Login.Why != fact.BeforeOwner || judge.Of(f).Verdict != judge.Quiet {
+			t.Errorf("during setup: %+v", f.Login)
+		}
+	}
+	w.enrol()
+	kinds := map[string]fact.Fact{}
+	for _, f := range w.of(fact.LoginStarted) {
+		kinds[f.Login.Address] = f
+	}
+	if f := kinds["198.51.100.9"]; f.Author.Kind != fact.Owner || f.Author.Name != "laptop" || f.Login.KeyName != "laptop" {
+		t.Errorf("the owner is %+v, %+v", f.Author, f.Login)
+	}
+	if f := kinds["203.0.113.9"]; f.Author.Kind != fact.Stranger || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("the other is %+v", f.Author)
+	}
 }
 
 func TestAKeyAddedByAStranger(t *testing.T) {
@@ -675,6 +702,7 @@ func TestSessionsFromBeforeVigil(t *testing.T) {
 
 func TestASessionThatWasNotLabelledIsFound(t *testing.T) {
 	w := newWorld(t).start()
+	w.enrol()
 	w.pass(time.Second)
 	id := w.group("user.slice/user-1000.slice/session-4.scope")
 	w.process(670, 500, "/usr/lib/openssh/sshd-session", "/user.slice/user-1000.slice/session-4.scope")

@@ -147,7 +147,7 @@ func (s *Sensor) admit(leader int, l fact.Login, adjust func(*login)) (*login, e
 	if address, err := netip.ParseAddr(l.Address); err == nil {
 		l.Failures = s.attempts.From(address, s.Now())
 	}
-	author, l := trust.Judge(s.book, s.Name, l, s.besideLaptop())
+	author, l := s.judge(l)
 	s.state.LastLogin++
 	origin := loginBit | s.state.LastLogin
 	author.Origin = originName(origin)
@@ -174,6 +174,16 @@ func (s *Sensor) admit(leader int, l fact.Login, adjust func(*login)) (*login, e
 	started := record.Login
 	s.record(fact.Fact{Kind: fact.LoginStarted, Outcome: fact.Seen, Author: author, Login: &started})
 	return record, nil
+}
+
+// judge decides who a login is. Until the owner's first word about this host
+// arrives there is nothing to go by, and everybody is taken for the owner.
+func (s *Sensor) judge(l fact.Login) (fact.Author, fact.Login) {
+	if s.book.Hosts[s.Name] == nil {
+		l.Why = fact.BeforeOwner
+		return fact.Author{Kind: fact.Owner}, l
+	}
+	return trust.Judge(s.book, s.Name, l, s.besideLaptop())
 }
 
 func kernelAuthor(kind fact.AuthorKind, origin uint64, arriving bool) kernel.Author {
@@ -365,7 +375,7 @@ func (s *Sensor) restoreLogins(ctx context.Context, first bool) error {
 }
 
 // become gives a login a new author, with everything it runs.
-func (s *Sensor) become(origin uint64, l *login, author fact.Author, why fact.LoginReason) error {
+func (s *Sensor) become(origin uint64, l *login, author fact.Author, judged fact.Login) error {
 	author.Origin = originName(origin)
 	label := kernelAuthor(author.Kind, origin, false)
 	if err := s.Kernel.Relabel(origin, label); err != nil {
@@ -376,7 +386,15 @@ func (s *Sensor) become(origin uint64, l *login, author fact.Author, why fact.Lo
 			return err
 		}
 	}
-	l.Author, l.Login.Why = author, why
+	if author.Kind == fact.Robot {
+		if err := s.Kernel.SetService(origin, s.describe(robotName(author.Name), 0, l.At)); err != nil {
+			return err
+		}
+	}
+	l.Author, l.Login = author, judged
+	if key, ok := s.book.KeyOn(s.Name, judged.Key); ok {
+		l.Role = string(key.Role)
+	}
 	s.dirty = true
 	started := l.Login
 	s.record(fact.Fact{Kind: fact.LoginStarted, Outcome: fact.Seen, Author: author, Login: &started})

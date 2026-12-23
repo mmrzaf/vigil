@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/netip"
@@ -177,12 +178,16 @@ func (w *world) saw(f kernel.Fact) {
 	w.sensor.flush()
 }
 
-// answer signs an answer as the owner and hands it to the sensor.
-func (w *world) answer(a answer.Answer) {
+// answer signs answers as the owner and hands them to the sensor together.
+func (w *world) answer(answers ...answer.Answer) {
 	w.t.Helper()
-	body, err := a.Encode()
-	w.must(err)
-	signed, err := w.answers.Append(w.now, body)
+	bodies := make([]json.RawMessage, 0, len(answers))
+	for _, a := range answers {
+		body, err := a.Encode()
+		w.must(err)
+		bodies = append(bodies, body)
+	}
+	signed, err := w.answers.Append(w.now, bodies...)
 	w.must(err)
 	w.replies = append(w.replies, signed...)
 	_, err = w.sensor.Answers(context.Background(), signed)
@@ -244,9 +249,11 @@ func publicKey(word string) (auth, fingerprint string) {
 
 func (w *world) enrol() {
 	_, laptop := publicKey("laptop")
-	w.answer(answer.Answer{Kind: answer.AddHost, Host: "web-1", Sensor: identity.OfPrivate(w.key), Node: identity.OfPrivate(testKey(w.t))})
-	w.answer(answer.Answer{Kind: answer.ApproveKey, Key: laptop, Name: "laptop", Role: answer.Person})
-	w.answer(answer.Answer{Kind: answer.ApprovePlace, Place: netip.MustParsePrefix("198.51.100.0/24")})
+	w.answer(
+		answer.Answer{Kind: answer.AddHost, Host: "web-1", Sensor: identity.OfPrivate(w.key), Node: identity.OfPrivate(testKey(w.t))},
+		answer.Answer{Kind: answer.ApproveKey, Key: laptop, Name: "laptop", Role: answer.Person},
+		answer.Answer{Kind: answer.ApprovePlace, Place: netip.MustParsePrefix("198.51.100.0/24")},
+	)
 }
 
 type fakeKernel struct {

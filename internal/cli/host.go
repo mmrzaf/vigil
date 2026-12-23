@@ -379,7 +379,18 @@ func runNode(ctx context.Context, args []string, s streams) error {
 	}
 	defer n.Close()
 
-	around := node.Around{Journals: map[identity.ID]string{}, Dial: node.DialSSH()}
+	var dialOptions []string
+	if settings.SSHConfig != "" {
+		dialOptions = append(dialOptions, "-F", settings.SSHConfig)
+	}
+	if settings.Name == "" {
+		dialOptions = append(dialOptions, "-i", linkKeyFile(where), "-o", "IdentitiesOnly=yes", "-o", "ControlPath=none")
+	} else {
+		// The first time, a host is believed about who it is. Whoever could
+		// be in between gets nothing out of it: every entry is signed.
+		dialOptions = append(dialOptions, "-o", "StrictHostKeyChecking=accept-new")
+	}
+	around := node.Around{Journals: map[identity.ID]string{}, Dial: node.DialSSH(dialOptions...)}
 	if settings.Name != "" {
 		sensorKey, err := os.ReadFile(sensorID)
 		if err != nil {

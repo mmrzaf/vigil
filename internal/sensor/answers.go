@@ -23,7 +23,6 @@ import (
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/sensor/groups"
 	"github.com/mmrzaf/vigil/internal/sensor/scan"
-	"github.com/mmrzaf/vigil/internal/trust"
 )
 
 const answersName = "answers.entries"
@@ -86,24 +85,37 @@ func (s *Sensor) follow(signed journal.Signed) (*ownerAnswer, error) {
 // far the sensor has got. The node is not trusted: it can hold answers back
 // but not make them.
 func (s *Sensor) Answers(ctx context.Context, entries []journal.Signed) (journal.Head, error) {
+	// All of them are taken in before any is acted on, because the later ones
+	// can change what the earlier ones mean.
+	var taken []*ownerAnswer
+	var refused error
 	for _, signed := range entries {
 		got, err := s.follow(signed)
-		switch {
-		case errors.Is(err, journal.ErrDuplicate):
+		if errors.Is(err, journal.ErrDuplicate) {
 			continue
-		case errors.Is(err, journal.ErrGap):
-			return s.ownerHead, nil
-		case err != nil:
+		}
+		if errors.Is(err, journal.ErrGap) {
+			break
+		}
+		if err != nil {
 			s.recordOnce("answer refused", fact.Fact{Kind: fact.AnswerRefused, Outcome: fact.Refused,
 				Author: fact.Author{Kind: fact.Unknown}, Text: err.Error()})
-			return s.ownerHead, err
+			refused = err
+			break
 		}
 		if err := s.keepAnswer(signed); err != nil {
-			return s.ownerHead, err
+			refused = err
+			break
 		}
+		taken = append(taken, got)
+	}
+	for _, got := range taken {
 		s.act(ctx, got)
 	}
-	return s.ownerHead, nil
+	if len(taken) > 0 {
+		s.judgeAgain()
+	}
+	return s.ownerHead, refused
 }
 
 func (s *Sensor) keepAnswer(signed journal.Signed) error {
@@ -176,8 +188,6 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 		s.record(fact.Fact{Kind: fact.RuleSet, Outcome: fact.Seen, Author: owner, Rule: a.Rule, Text: name + " is " + string(a.Mode)})
 	case answer.AddHost:
 		s.try("set the rules", s.pushRules())
-	case answer.ApproveKey, answer.RevokeKey, answer.ApprovePlace, answer.RevokePlace, answer.SharePlace:
-		s.judgeAgain()
 	case answer.AllowHabit, answer.ForgetHabit:
 		s.changeHabit(a)
 	case answer.Mine:
@@ -186,7 +196,9 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 		s.freeze(a, a.Kind == answer.Freeze)
 	case answer.Undo:
 		s.undo(ctx, a)
-	case answer.RemoveHost, answer.AddLaptop, answer.Intruder, answer.SetRecovery:
+	case answer.ApproveKey, answer.RevokeKey, answer.ApprovePlace, answer.RevokePlace, answer.SharePlace,
+		answer.RemoveHost, answer.AddLaptop, answer.Intruder, answer.SetRecovery:
+		// These count for every login, which is judged again afterwards.
 	}
 }
 
@@ -198,16 +210,20 @@ func (s *Sensor) judgeAgain() {
 	for origin, l := range s.state.Logins {
 		// Whoever was confirmed by hand stays confirmed until they leave,
 		// unless the key itself was revoked.
-		if l.Login.Why == fact.ConfirmedLater || l.Login.Why == fact.RecoveryCode || l.Login.Why == fact.BeforeVigil {
+		if l.Login.Why == fact.ConfirmedLater || l.Login.Why == fact.RecoveryCode {
 			if _, approved := s.book.KeyOn(s.Name, l.Login.Key); approved || l.Login.Key == "" {
 				continue
 			}
 		}
-		author, judged := trust.Judge(s.book, s.Name, l.Login, s.besideLaptop())
+		// How the ones from before Vigil got in is not always known.
+		if l.Login.Why == fact.BeforeVigil && l.Login.Key == "" {
+			continue
+		}
+		author, judged := s.judge(l.Login)
 		if author.Kind == l.Author.Kind && author.Name == l.Author.Name {
 			continue
 		}
-		s.try("give a login its new author", s.become(origin, l, author, judged.Why))
+		s.try("give a login its new author", s.become(origin, l, author, judged))
 	}
 }
 
@@ -216,7 +232,9 @@ func (s *Sensor) claim(a answer.Answer) {
 	for origin, l := range s.state.Logins {
 		if l.Author.Origin == a.Origin && l.Author.Kind == fact.Stranger {
 			name := orElse(l.Login.KeyName, "confirmed")
-			s.try("give a login back to its owner", s.become(origin, l, fact.Author{Kind: fact.Owner, Name: name}, fact.ConfirmedLater))
+			confirmed := l.Login
+			confirmed.Why = fact.ConfirmedLater
+			s.try("give a login back to its owner", s.become(origin, l, fact.Author{Kind: fact.Owner, Name: name}, confirmed))
 		}
 	}
 }
@@ -473,7 +491,9 @@ func (s *Sensor) Recover(pid int, code string) error {
 	}
 	for origin, l := range s.state.Logins {
 		if l.Path != "" && l.Path == name {
-			return s.become(origin, l, fact.Author{Kind: fact.Owner, Name: "recovery code"}, fact.RecoveryCode)
+			recovered := l.Login
+			recovered.Why = fact.RecoveryCode
+			return s.become(origin, l, fact.Author{Kind: fact.Owner, Name: "recovery code"}, recovered)
 		}
 	}
 	s.record(fact.Fact{Kind: fact.LoginStarted, Outcome: fact.Seen, Author: fact.Author{Kind: fact.Owner, Name: "recovery code"},

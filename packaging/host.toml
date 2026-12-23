@@ -1,0 +1,7 @@
+# Vigil on this host. All settings are described in docs/operations.md.
+# Secrets such as the Telegram token belong in the file env beside this one.
+
+name = "{{name}}"
+
+# The owner's public key. Only what its private half has signed counts.
+owner = "{{owner}}"

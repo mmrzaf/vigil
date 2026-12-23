@@ -33,6 +33,8 @@ type Settings struct {
 	Digest string `toml:"digest"`
 	// Keep is how long journals are kept: "180d".
 	Keep string `toml:"keep"`
+	// SSHConfig is a configuration file for ssh, if not the usual one.
+	SSHConfig string `toml:"ssh_config"`
 	// Proxy is what messages and the model are reached through.
 	Proxy string `toml:"proxy"`
 

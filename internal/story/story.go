@@ -230,7 +230,7 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 }
 
 // whoIsIt are the reasons that only ask whose login it is.
-var whoIsIt = []string{"unconfirmed-login", "stranger-login", "login-after-attempts"}
+var whoIsIt = []string{"unconfirmed-login", "stranger-login", "login-after-attempts", "already-there"}
 
 // settle works out the verdict from the reasons and the owner's reply.
 func (s *Story) settle() {

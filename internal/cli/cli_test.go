@@ -1,0 +1,123 @@
+package cli
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+)
+
+const debianPAM = `# PAM configuration for the Secure Shell service
+
+@include common-auth
+account    required     pam_nologin.so
+@include common-account
+
+session [success=ok ignore=ignore module_unknown=ignore default=bad]        pam_selinux.so close
+session    required     pam_loginuid.so
+@include common-session
+`
+
+func TestThePAMLineComesFirstAndGoesAgain(t *testing.T) {
+	changed, ok := withPAMLine(debianPAM)
+	if !ok {
+		t.Fatal("nothing was added")
+	}
+	line, first := strings.Index(changed, pamLine), strings.Index(changed, "pam_selinux.so close")
+	if line < 0 || line > first || line < strings.Index(changed, "common-account") {
+		t.Errorf("the line is in the wrong place:\n%s", changed)
+	}
+	if again, ok := withPAMLine(changed); ok || again != changed {
+		t.Error("it was added twice")
+	}
+	if back := withoutPAMLine(changed); back != debianPAM {
+		t.Errorf("it did not go without a trace:\n%s", back)
+	}
+	if only, ok := withPAMLine("auth required pam_unix.so"); !ok || !strings.HasSuffix(only, pamLine+"\n") || !strings.HasPrefix(only, "auth required pam_unix.so\n") {
+		t.Errorf("a file without session rules became:\n%s", only)
+	}
+	if !strings.Contains(pamLine, "optional") {
+		t.Error("a failure of the helper would keep people out")
+	}
+}
+
+func runs(args ...string) (status int, out, errs string) {
+	var o, e bytes.Buffer
+	status = Run(args, strings.NewReader(""), &o, &e)
+	return status, o.String(), e.String()
+}
+
+func TestUsage(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	for name, c := range map[string]struct {
+		args   []string
+		status int
+		out    string
+		errs   string
+	}{
+		"help":               {[]string{"--help"}, 0, "Commands", ""},
+		"version":            {[]string{"--version"}, 0, "vigil dev", ""},
+		"help for a command": {[]string{"why", "--help"}, 0, "usage: vigil why", ""},
+		"unknown command":    {[]string{"dance"}, 2, "", `no command "dance"`},
+		"missing words":      {[]string{"show"}, 2, "", "usage: vigil show"},
+		"too many words":     {[]string{"show", "a", "b"}, 2, "", `"b" is not expected`},
+		"unknown flag":       {[]string{"log", "web-1", "--fast"}, 2, "", "usage: vigil log"},
+		"not set up":         {nil, 1, "", "vigil init"},
+		"bad habit":          {[]string{"allow", "web-1", "shop", "fun:x"}, 2, "", "there is no habit"},
+		"bad destination":    {[]string{"enroll", "Web 1", "x"}, 1, "", "vigil init"},
+	} {
+		status, out, errs := runs(c.args...)
+		if status != c.status || !strings.Contains(out, c.out) || !strings.Contains(errs, c.errs) {
+			t.Errorf("%s: %d\nout: %s\nerr: %s", name, status, out, errs)
+		}
+	}
+}
+
+func TestInitAndFirstDecisions(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if status, out, errs := runs("init"); status != 0 || !strings.Contains(out, "vigil enroll") {
+		t.Fatalf("%d %s %s", status, out, errs)
+	}
+	status, out, _ := runs("init")
+	if status != 0 || !strings.Contains(out, "set up already") {
+		t.Errorf("a second time: %d %s", status, out)
+	}
+	if status, _, errs := runs(); status != 1 || !strings.Contains(errs, "vigil-node") {
+		t.Errorf("without a node: %d %s", status, errs)
+	}
+}
+
+func TestSince(t *testing.T) {
+	now := time.Date(2026, 5, 4, 15, 30, 0, 0, time.UTC)
+	for text, want := range map[string]string{
+		"3h": "2026-05-04 12:30", "7d": "2026-04-27 15:30", "today": "2026-05-04 00:00", "yesterday": "2026-05-03 00:00",
+		"2026-05-01": "2026-05-01 00:00", "2026-05-01 08:15": "2026-05-01 08:15",
+	} {
+		got, err := parseSince(text, now, time.UTC)
+		if err != nil || got.Format("2006-01-02 15:04") != want {
+			t.Errorf("%s: %s, %v", text, got, err)
+		}
+	}
+	for _, text := range []string{"", "soon", "-3h", "0d"} {
+		if got, err := parseSince(text, now, time.UTC); err == nil {
+			t.Errorf("%q became %s", text, got)
+		}
+	}
+}
+
+func TestRecoveryCodes(t *testing.T) {
+	a, b := newRecoveryCode(), newRecoveryCode()
+	if a == b || len(a) != 29 || strings.Count(a, "-") != 4 {
+		t.Errorf("codes are %s and %s", a, b)
+	}
+}
+
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{"shop": "shop", "user manager (user 1000)": "'user manager (user 1000)'", "a'b": `'a'\''b'`, "x;y": "'x;y'"} {
+		if got := shellWord(in); got != want {
+			t.Errorf("%s became %s", in, got)
+		}
+	}
+}

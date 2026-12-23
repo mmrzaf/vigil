@@ -290,6 +290,8 @@ func phraseLogin(f fact.Fact) string {
 		return "Logged in at the console as " + show(l.User)
 	case fact.RecoveryCode:
 		return "The recovery code was used by " + show(l.User)
+	case fact.BeforeOwner:
+		return show(l.User) + " logged in from " + show(l.Address) + " while Vigil was being set up"
 	case fact.BeforeVigil:
 		return show(l.User) + " was already logged in when Vigil was installed" + reasonIn(l.Address)
 	}

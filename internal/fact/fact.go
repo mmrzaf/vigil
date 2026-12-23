@@ -284,6 +284,9 @@ const (
 	Unlabelled     LoginReason = "unlabelled"
 	// BeforeVigil is a login that was already there when Vigil came.
 	BeforeVigil LoginReason = "before-vigil"
+	// BeforeOwner is a login from before the owner's first word reached the
+	// host. It is judged again when that arrives.
+	BeforeOwner LoginReason = "before-owner"
 )
 
 // Container is a container that started or went away.

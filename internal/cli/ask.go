@@ -281,7 +281,7 @@ func runWhy(ctx context.Context, args []string, s streams) error {
 		}
 	}
 	at := last.At.In(d.cfg.Zone)
-	fmt.Fprintf(s.out, "%s on %s, %s, by %s\n", story.Say(last.Fact), last.Host, at.Format("Monday 2 January 2006 15:04"), describeAuthor(last.Fact.Author))
+	fmt.Fprintf(s.out, "%s\n%s, %s, by %s\n", story.Say(last.Fact), last.Host, at.Format("Monday 2 January 2006 15:04"), describeAuthor(last.Fact.Author))
 	if chain := chainOf(last.Fact); chain != "" {
 		fmt.Fprintf(s.out, "%s\n", chain)
 	}

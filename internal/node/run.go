@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -430,7 +431,12 @@ func DialSSH(options ...string) func(context.Context, string) (io.ReadWriteClose
 			"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
 			"-o", "ClearAllForwardings=yes", "-o", "RequestTTY=no",
 		}, options...)
-		command := exec.CommandContext(ctx, "ssh", append(args, "--", destination, "vigil", "link")...)
+		// Links come in on an account of their own, whoever the owner is
+		// there.
+		if at := strings.LastIndexByte(destination, '@'); at >= 0 {
+			destination = destination[at+1:]
+		}
+		command := exec.CommandContext(ctx, "ssh", append(args, "-l", "vigil", "--", destination, "vigil", "link")...)
 		command.WaitDelay = 5 * time.Second
 		stderr := &bytes.Buffer{}
 		command.Stderr = &capped{to: stderr, left: 16 << 10}
