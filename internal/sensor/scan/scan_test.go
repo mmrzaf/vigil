@@ -3,9 +3,11 @@ package scan
 import (
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -344,31 +346,60 @@ Version: 1.0
 	}
 }
 
-func TestVerify(t *testing.T) {
+func TestProve(t *testing.T) {
 	sum := func(text string) string { s := md5.Sum([]byte(text)); return hex.EncodeToString(s[:]) }
 	h := host(t, map[string]string{
-		"/usr/bin/good": "good", "/usr/bin/changed": "evil", "/usr/bin/foreign": "x", "/usr/bin/unlisted": "y",
-		dpkg + "/info/tools.list":    "/.\n/bin/good\n/usr/bin/changed\n/usr/bin/unlisted\n",
-		dpkg + "/info/tools.md5sums": sum("good") + "  bin/good\n" + sum("original") + "  usr/bin/changed\n",
+		"/usr/bin/good": "good", "/usr/bin/changed": "evil", "/usr/bin/foreign": "x",
+		"/usr/bin/sh": "ours", "/usr/bin/sh.distrib": "theirs",
+		"/etc/cron.d/kept": "as delivered", "/etc/cron.d/edited": "by hand", "/etc/cron.d/dropped": "x",
+		"/etc/ssh/sshd_config": "from the template", "/etc/ssh/ssh_host_ed25519_key": "secret", "/etc/hostname": "web-1",
+		dpkg + "/info/tools.list": "/.\n/bin/good\n/usr/bin/changed\n/usr/bin/gone\n/usr/bin/sh\n/usr/share/doc/tools\n",
+		dpkg + "/info/tools.md5sums": sum("good") + "  bin/good\n" + sum("original") + "  usr/bin/changed\n" + sum("gone") + "  usr/bin/gone\n" +
+			sum("theirs") + "  usr/bin/sh\n" + sum("doc") + "  usr/share/doc/tools\n",
+		dpkg + "/info/shell.list": "/usr/bin/other\n",
+		dpkg + "/diversions":      "/bin/sh\n/usr/bin/sh.distrib\nshell\n",
+		"/var/lib/ucf/hashfile":   sum("from the template") + "  /etc/ssh/sshd_config\n",
+		dpkg + "/status": "Package: tools\nStatus: install ok installed\nVersion: 1.2\nArchitecture: amd64\nConffiles:\n" +
+			" /etc/cron.d/kept " + sum("as delivered") + "\n /etc/cron.d/edited " + sum("as delivered") + "\nDescription: tools\n\n",
 	})
-	proof, err := h.Verify([]string{"/usr/bin", "/usr/missing"})
+	if err := os.Symlink("/tmp/x", h.at("/usr/bin/link")); err != nil {
+		t.Fatal(err)
+	}
+	proof, err := h.Prove(t.Context(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if proof.Files != 4 || proof.Matching != 1 {
-		t.Errorf("proof is %+v", proof)
-	}
-	got := map[string]string{}
+	got := map[string]fact.Doubt{}
 	for _, f := range proof.Findings {
-		got[f.Path] = f.Why
+		got[f.Path] = f.Doubt
 	}
-	for name, why := range map[string]string{
-		"/usr/bin/changed": "differs from its package", "/usr/bin/foreign": "belongs to no package", "/usr/bin/unlisted": "its package lists no digest",
-	} {
-		if got[name] != why {
-			t.Errorf("%s: %q, want %q", name, got[name], why)
-		}
+	want := map[string]fact.Doubt{
+		"/usr/bin/changed": fact.Differs, "/usr/bin/foreign": fact.NoPackage, "/usr/bin/gone": fact.Missing, "/usr/bin/sh": fact.NoPackage,
+		"/etc/cron.d/edited": fact.Edited, "/etc/cron.d/dropped": fact.NoPackage,
 	}
+	if !maps.Equal(got, want) {
+		t.Errorf("found %v, want %v", got, want)
+	}
+	if proof.Files != 11 || proof.Matching != 5 {
+		t.Errorf("%d files, %d of them match", proof.Files, proof.Matching)
+	}
+
+	digest := func(text string) string {
+		s := sha256.Sum256([]byte(text))
+		return base64.RawStdEncoding.EncodeToString(s[:16])
+	}
+	if len(proof.Contents) != 1 {
+		t.Fatalf("contents are %+v", proof.Contents)
+	}
+	// In the order of the paths: changed, gone, good, sh.distrib.
+	held := digest("evil") + fact.MissingDigest + digest("good") + digest("theirs")
+	if c := proof.Contents[0]; c.Package != "tools" || c.Version != "1.2" || c.Digests != held {
+		t.Errorf("contents are %+v", c)
+	}
+	if len(digest("")) != fact.DigestLength || len(fact.MissingDigest) != fact.DigestLength {
+		t.Error("digests have another length than the journal says")
+	}
+
 	owners, err := h.PackageOf([]string{"/usr/bin/good", "/usr/bin/foreign"})
 	if err != nil || owners["/usr/bin/good"] != "tools" || owners["/usr/bin/foreign"] != "" {
 		t.Errorf("owners are %v, %v", owners, err)

@@ -95,6 +95,8 @@ func phrase(f fact.Fact) (done, attempt string) {
 		return "Put back what this author changed" + reason(f.Text), "put back what this author changed"
 	case fact.HostSurveyed:
 		return "Looked over the whole host" + reason(f.Text), "look over the host"
+	case fact.HostProved:
+		return "Compared the host with its packages", "compare the host with its packages"
 	}
 	return "Did something this version of Vigil does not know: " + show(string(f.Kind)), "do something unknown"
 }

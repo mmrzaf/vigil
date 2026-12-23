@@ -2,7 +2,12 @@
 // only package that knows the memory layout shared with bpf/vigil.h.
 package kernel
 
-import "golang.org/x/sys/unix"
+import (
+	"slices"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
 
 // AuthorKind says who a process acts for.
 type AuthorKind uint32
@@ -105,6 +110,7 @@ const (
 	ServiceSettling  uint32 = 1 << 2
 	ServiceGoesOut   uint32 = 1 << 3
 	ServiceRuntime   uint32 = 1 << 4
+	ServiceManager   uint32 = 1 << 6
 	ServiceConsole   uint32 = 1 << 5
 )
 
@@ -134,7 +140,8 @@ const (
 
 const (
 	pathLen    = 256
-	keyPathLen = 252
+	keyPathLen = 236
+	toolLen    = 16
 	programLen = 96
 	nameLen    = 64
 	argLen     = 64
@@ -193,19 +200,29 @@ func NewNameKey(folder InodeKey, name string) (NameKey, bool) {
 // ProgramKey names a program a service may start.
 type ProgramKey struct {
 	Service uint32
+	Tool    [toolLen]byte
 	Path    [keyPathLen]byte
 }
 
-// NewProgramKey returns the key for a path. It reports false for a path too
-// long to be a habit.
-func NewProgramKey(service uint32, path string) (ProgramKey, bool) {
+// NewProgramKey returns the key for a program: a path, and behind a space the
+// tool a program with many of them is asked to be. It reports false for a path
+// too long to be a habit.
+func NewProgramKey(service uint32, program string) (ProgramKey, bool) {
 	key := ProgramKey{Service: service}
+	path, tool := program, ""
+	if space := strings.LastIndexByte(program, ' '); space > 0 && slices.Contains(manyTools, program[strings.LastIndexByte(program[:space], '/')+1:space]) {
+		path, tool = program[:space], program[space+1:]
+	}
 	if len(path) >= keyPathLen {
 		return key, false
 	}
 	copy(key.Path[:], path)
+	copy(key.Tool[:toolLen-1], tool)
 	return key, true
 }
+
+// manyTools are programs that are many tools in one.
+var manyTools = []string{"busybox", "toybox", "coreutils"}
 
 type rawStep struct {
 	PID     uint32

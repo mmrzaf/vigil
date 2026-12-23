@@ -116,13 +116,21 @@ func Of(f fact.Fact) (Habit, bool) {
 func Ordinary(f fact.Fact) bool {
 	switch f.Kind {
 	case fact.ProgramStarted:
-		return f.Rule != fact.RuleShell && f.Program != nil && !slices.ContainsFunc(f.Program.Reasons, IsOdd)
+		return f.Rule != fact.RuleShell && f.Program != nil && !slices.ContainsFunc(f.Program.Reasons, IsOdd) && !IsFirstShell(f)
 	case fact.WentOut, fact.PortOpened:
 		return true
 	case fact.SocketReached:
 		return f.Socket != nil && f.Socket.Class == fact.Bus
 	}
 	return false
+}
+
+// IsFirstShell reports whether a service that is up and running started a
+// shell it has not used before. Many services do that by design, and it is
+// also the first thing an intruder does.
+func IsFirstShell(f fact.Fact) bool {
+	return f.Kind == fact.ProgramStarted && f.Program != nil && f.Program.IsShell() && f.Program.Has(fact.NewProgram) &&
+		!f.Program.Has(fact.AtStartup) && !f.Program.Has(fact.OnRequest)
 }
 
 // IsOdd reports whether something about a program start does not come with

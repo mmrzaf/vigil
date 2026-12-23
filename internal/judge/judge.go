@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/mmrzaf/vigil/internal/fact"
+	"github.com/mmrzaf/vigil/internal/habit"
 )
 
 // Verdict says how much a fact matters, from least to most.
@@ -124,6 +125,9 @@ var Table = []Line{
 	{"program-on-network", Page, "The service handed a connection to a program it does not normally use for that.", func(f fact.Fact) bool {
 		return serving(f) && f.Kind == fact.ProgramStarted && broke(f) && f.Program != nil && f.Program.Has(fact.OnNetwork)
 	}},
+	{"first-shell", Page, "The service started a shell, which it had never done while it was running. It may be meant to, and it is also the first thing an intruder does.", func(f fact.Fact) bool {
+		return serving(f) && habit.IsFirstShell(f)
+	}},
 	{"service-changed-door", Page, "A service went for something that decides who gets in or what runs.", func(f fact.Fact) bool {
 		return serving(f) && f.Kind == fact.DoorChanged && broke(f)
 	}},
@@ -131,7 +135,10 @@ var Table = []Line{
 		return serving(f) && broke(f) && ((f.Kind == fact.SocketReached && f.Socket != nil && slices.Contains(controlSockets, f.Socket.Class)) ||
 			f.Kind == fact.PowerUsed || f.Kind == fact.ProcessTouched)
 	}},
-	{"new-behavior-refused", Notice, "The service did something it does not normally do.", func(f fact.Fact) bool {
+	{"service-gave-control", Page, "A service started a container that can control the host.", func(f fact.Fact) bool {
+		return serving(f) && f.Kind == fact.ContainerStarted && f.Container != nil && len(f.Container.Gained) > 0
+	}},
+	{"new-behavior-refused", Page, "The service was kept from something it had never done. Either someone is inside it, or Vigil is in its way.", func(f fact.Fact) bool {
 		return serving(f) && f.Outcome == fact.Refused
 	}},
 

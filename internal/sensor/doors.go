@@ -2,6 +2,7 @@ package sensor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -71,6 +72,16 @@ func (s *Sensor) onDoor(k kernel.Fact, f fact.Fact) {
 	if f.Outcome == fact.Refused {
 		s.recordOnce(repeatKey(f), f)
 		return
+	}
+	if f.Door.Class == fact.Setuid {
+		if _, ok := scan.DoorFor(s.doors, name); !ok {
+			// It lies where nothing else is a door. What makes it one has
+			// just been seen.
+			f.Door.Change = fact.Added
+			f.Door.Details = []fact.Detail{{Change: fact.Added, What: fact.SetuidDetail, Name: name}}
+			s.recordOnce(repeatKey(f), f)
+			return
+		}
 	}
 	for _, touched := range []string{name, f.Door.Path} {
 		s.touch(touched, f)
@@ -492,9 +503,7 @@ func (s *Sensor) lookAround(ctx context.Context, first bool) error {
 		if err := s.scanPorts(ctx); err != nil {
 			return err
 		}
-		s.record(fact.Fact{Kind: fact.HostSurveyed, Author: vigil, Outcome: fact.Seen,
-			Text: fmt.Sprintf("%d files that decide who gets in or what runs", len(now))})
-		return s.pushDoors()
+		return errors.Join(s.survey(ctx), s.pushDoors())
 	}
 	s.indexInodes()
 	written, err := s.told()

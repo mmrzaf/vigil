@@ -76,6 +76,8 @@ struct task_state {
 	__u64 args;
 	char program[PROGRAM_LEN];
 	char text[PATH_LEN];
+	char word[ARG_LEN];
+	__u32 last;
 	struct program_key key;
 };
 
@@ -147,6 +149,13 @@ struct {
 } shells SEC(".maps");
 
 struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 16);
+	__type(key, char[16]);
+	__type(value, __u32);
+} many_tools SEC(".maps");
+
+struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
 	__uint(max_entries, RULE_COUNT);
 	__type(key, __u32);
@@ -174,6 +183,15 @@ struct {
 	__type(key, __u64);
 	__type(value, __u8);
 } entered SEC(".maps");
+
+// Services that opened a port. Before that nobody can get at them from
+// outside, so that is where their startup ends.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 4096);
+	__type(key, __u64);
+	__type(value, __u8);
+} serving SEC(".maps");
 
 // Who recently asked a runtime for something, so that a change the runtime
 // makes can be traced to the one who asked.
@@ -497,6 +515,7 @@ static __always_inline void enter_group(struct task_struct *task, __u64 group, b
 {
 	struct task_state *state = bpf_task_storage_get(&tasks, task, 0,
 							BPF_LOCAL_STORAGE_GET_F_CREATE);
+	struct service *mover;
 	__u8 one = 1;
 
 	if (!state)
@@ -508,6 +527,9 @@ static __always_inline void enter_group(struct task_struct *task, __u64 group, b
 		return;
 	if (state->author.kind == AUTHOR_SERVICE && state->author.origin == group)
 		return;
+	mover = service_of(&state->author);
+	if (mover && (mover->flags & SERVICE_MANAGER))
+		moved = false;
 	author_of_group(group, &state->author);
 	if (!moved)
 		return;
@@ -620,6 +642,42 @@ static __noinline int copy_args(struct fact *fact, __u64 args)
 	return 0;
 }
 
+// Whether a program is many tools in one.
+static __always_inline bool has_many_tools(const char name[16])
+{
+	return bpf_map_lookup_elem(&many_tools, name);
+}
+
+static long find_slash(__u32 i, void *context)
+{
+	struct task_state *state = *(struct task_state **)context;
+	char c;
+
+	if (i >= ARG_LEN)
+		return 1;
+	c = state->word[i];
+	if (!c)
+		return 1;
+	if (c == '/')
+		state->last = i + 1;
+	return 0;
+}
+
+// Read the last part of an argument, which is a path or a bare name.
+static __always_inline void read_tool(struct task_state *state, char *tool, __u32 index)
+{
+	__u64 arg = 0;
+
+	__builtin_memset(tool, 0, TOOL_LEN);
+	if (bpf_probe_read_user(&arg, sizeof(arg), (void *)(state->args + (__u64)index * sizeof(arg))) || !arg)
+		return;
+	if (bpf_probe_read_user_str(state->word, sizeof(state->word), (void *)arg) <= 0)
+		return;
+	state->last = 0;
+	bpf_loop(ARG_LEN, find_slash, &state, 0);
+	bpf_probe_read_kernel_str(tool, TOOL_LEN, state->word + (state->last & (ARG_LEN - 1)));
+}
+
 // Whether a standard stream of the current task is an internet socket.
 static __always_inline bool is_on_network(struct files_struct *files, int number)
 {
@@ -649,7 +707,7 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	struct fact *fact;
 	const char *filename, *interp;
 	const unsigned char *base;
-	char name[16] = {};
+	char name[16] = {}, tool[TOOL_LEN] = {};
 	__u32 *habit, reasons = 0, rule = RULE_PROGRAM, outcome, allowed = 0;
 	__u64 magic, group;
 	umode_t mode;
@@ -721,10 +779,18 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	}
 
 	__builtin_memset(&state->key, 0, sizeof(state->key));
+	if (has_many_tools(name)) {
+		read_tool(state, tool, 0);
+		if (has_many_tools(tool))
+			read_tool(state, tool, 1);
+		__builtin_memcpy(state->key.tool, tool, sizeof(tool));
+		__builtin_memcpy(name, tool, sizeof(name));
+	}
 	state->key.service = service ? service->id : 0;
 	if (author.flags & AUTHOR_VIA_RUNTIME)
 		state->key.service |= HABIT_VIA_RUNTIME;
-	else if (!service || bpf_ktime_get_boot_ns() - service->began < STARTUP)
+	else if (!bpf_map_lookup_elem(&serving, &group) &&
+		 (!service || bpf_ktime_get_boot_ns() - service->began < STARTUP))
 		// A control group the sensor has not seen yet was just made.
 		state->key.service |= HABIT_STARTUP;
 	bpf_probe_read_kernel_str(state->key.path, sizeof(state->key.path), state->text);
@@ -764,18 +830,21 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	else if (author.flags & AUTHOR_VIA_RUNTIME)
 		outcome = OUTCOME_SEEN;
 	else
-		outcome = decide_habit(rule, service, true);
+		// A new version explains new programs. It does not explain one that
+		// is not part of it.
+		outcome = decide_habit(rule, service, !(reasons & ~PROGRAM_NEW));
 	if (!outcome)
 		return 0;
 
 	if (worth_reporting(&author, FACT_PROGRAM, reasons,
-			    mix(key_of(inode).inode, key_of(inode).device))) {
+			    mix(mix(key_of(inode).inode, key_of(inode).device), *(__u64 *)tool))) {
 		fact = start_fact(&author, FACT_PROGRAM);
 		if (fact) {
 			fact->rule = rule;
 			fact->outcome = outcome;
 			fact->detail = reasons;
 			fact->service = state->key.service;
+			__builtin_memcpy(fact->name, state->key.tool, TOOL_LEN);
 			fact->inode = key_of(inode);
 			bpf_probe_read_kernel_str(fact->path, sizeof(fact->path), state->text);
 			copy_args(fact, state->args);
@@ -1659,6 +1728,11 @@ int BPF_PROG(on_listen, struct socket *sock, int backlog, int ret)
 	}
 	if (family != AF_INET && family != AF_INET6)
 		return 0;
+	if (author.kind == AUTHOR_SERVICE) {
+		__u8 one = 1;
+
+		bpf_map_update_elem(&serving, &author.origin, &one, BPF_ANY);
+	}
 	port = BPF_CORE_READ(sk, __sk_common.skc_num);
 	if (!worth_reporting(&author, FACT_LISTEN, port, family))
 		return 0;

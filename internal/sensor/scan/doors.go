@@ -94,6 +94,9 @@ var fixedDoors = []Door{
 	{Path: "/usr/lib/systemd/system", Class: fact.Units, Tree: true},
 	{Path: "/usr/lib/systemd/user", Class: fact.Units, Tree: true},
 	{Path: "/usr/lib/systemd/system-generators", Class: fact.Units, Folder: true},
+	{Path: "/usr/lib/systemd/system-environment-generators", Class: fact.Units, Folder: true},
+	{Path: "/usr/lib/systemd/user-generators", Class: fact.Units, Folder: true},
+	{Path: "/usr/lib/systemd/user-environment-generators", Class: fact.Units, Folder: true},
 	{Path: "/usr/local/lib/systemd", Class: fact.Units, Tree: true},
 	{Path: "/etc/init.d", Class: fact.Units, Folder: true},
 	{Path: "/etc/rc.local", Class: fact.Units},
@@ -182,7 +185,8 @@ var homeDoors = []Door{
 	{Path: ".zshrc", Class: fact.Startup},
 	{Path: ".zlogin", Class: fact.Startup},
 	{Path: ".config/fish/config.fish", Class: fact.Startup},
-	{Path: ".config/systemd/user", Class: fact.Units, Tree: true},
+	{Path: ".config/systemd", Class: fact.Units, Tree: true},
+	{Path: ".local/share/systemd", Class: fact.Units, Tree: true},
 	{Path: ".config/environment.d", Class: fact.Startup, Folder: true},
 	{Path: ".rhosts", Class: fact.Keys},
 	{Path: ".shosts", Class: fact.Keys},
@@ -191,6 +195,8 @@ var homeDoors = []Door{
 // ephemeral files change all the time and decide nothing.
 var ephemeral = []string{
 	"/etc/mtab", "/etc/resolv.conf", "/etc/adjtime", "/etc/ld.so.cache", "/etc/.pwd.lock",
+	// GRUB notes here whether the last start went well.
+	"/boot/grub/grubenv",
 	"/etc/passwd-", "/etc/shadow-", "/etc/group-", "/etc/gshadow-", "/etc/subuid-", "/etc/subgid-",
 }
 

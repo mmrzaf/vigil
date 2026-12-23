@@ -3,14 +3,8 @@ package scan
 import (
 	"bufio"
 	"bytes"
-	"crypto/md5" //nolint:gosec // dpkg's own lists use MD5; see Verify.
-	"encoding/hex"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,14 +106,14 @@ func (h Host) listed(visit func(pkg, name string)) error {
 		}
 		pkg := strings.TrimSuffix(filepath.Base(list), ".list")
 		for line := range strings.Lines(string(content)) {
-			visit(pkg, realName(strings.TrimRight(line, "\n")))
+			visit(pkg, RealName(strings.TrimRight(line, "\n")))
 		}
 	}
 	return nil
 }
 
-// realName follows the links that made /bin, /sbin and /lib part of /usr.
-func realName(name string) string {
+// RealName follows the links that made /bin, /sbin and /lib part of /usr.
+func RealName(name string) string {
 	for _, moved := range []string{"/bin/", "/sbin/", "/lib/", "/lib64/"} {
 		if strings.HasPrefix(name, moved) {
 			return "/usr" + name
@@ -143,78 +137,6 @@ func (h Host) PackageOf(names []string) (map[string]string, error) {
 	return owners, err
 }
 
-// Finding is a file that nothing explains, or that is not what its package
-// delivered.
-type Finding struct {
-	Path string
-	// Package is the package it belongs to, or empty.
-	Package string
-	Why     string
-}
-
-// Account of what was compared by Verify.
-type Proof struct {
-	Files    int
-	Matching int
-	Findings []Finding
-}
-
-// Verify compares the programs and libraries in the given folders with what
-// the host's own package lists say. Those lists are kept on the host and use
-// MD5, so this finds mistakes and careless intruders. An intruder with root
-// can edit the lists too.
-func (h Host) Verify(folders []string) (Proof, error) {
-	owner := map[string]string{}
-	if err := h.listed(func(pkg, name string) { owner[name] = pkg }); err != nil {
-		return Proof{}, err
-	}
-	sums, err := h.packageSums()
-	if err != nil {
-		return Proof{}, err
-	}
-	var proof Proof
-	for _, folder := range folders {
-		entries, err := os.ReadDir(h.at(folder))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return Proof{}, fmt.Errorf("look into %s: %w", folder, err)
-		}
-		for _, entry := range entries {
-			if !entry.Type().IsRegular() {
-				continue
-			}
-			name := path.Join(folder, entry.Name())
-			proof.Files++
-			pkg, known := owner[name]
-			if !known {
-				proof.Findings = append(proof.Findings, Finding{Path: name, Why: "belongs to no package"})
-				continue
-			}
-			want, listed := sums[name]
-			if !listed {
-				proof.Findings = append(proof.Findings, Finding{Path: name, Package: pkg, Why: "its package lists no digest"})
-				continue
-			}
-			got, err := h.md5(name)
-			if errors.Is(err, fs.ErrNotExist) {
-				proof.Files--
-				continue
-			}
-			if err != nil {
-				return Proof{}, err
-			}
-			if got != want {
-				proof.Findings = append(proof.Findings, Finding{Path: name, Package: pkg, Why: "differs from its package"})
-				continue
-			}
-			proof.Matching++
-		}
-	}
-	return proof, nil
-}
-
 func (h Host) packageSums() (map[string]string, error) {
 	lists, err := filepath.Glob(h.at(dpkg + "/info/*.md5sums"))
 	if err != nil {
@@ -229,22 +151,9 @@ func (h Host) packageSums() (map[string]string, error) {
 		for line := range strings.Lines(string(content)) {
 			sum, name, ok := strings.Cut(strings.TrimRight(line, "\n"), "  ")
 			if ok {
-				sums[realName("/"+name)] = sum
+				sums[RealName("/"+name)] = sum
 			}
 		}
 	}
 	return sums, nil
-}
-
-func (h Host) md5(name string) (string, error) {
-	file, err := os.Open(h.at(name))
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	sum := md5.New() //nolint:gosec // see Verify.
-	if _, err := io.Copy(sum, file); err != nil {
-		return "", fmt.Errorf("read %s: %w", name, err)
-	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
 }

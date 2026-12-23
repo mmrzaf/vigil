@@ -84,12 +84,12 @@ func TestConstantsMatchTheHeader(t *testing.T) {
 		"PROGRAM_NEW": ProgramNew, "PROGRAM_IN_MEMORY": ProgramInMemory, "PROGRAM_CHANGED": ProgramChanged,
 		"PROGRAM_ON_NETWORK": ProgramOnNetwork,
 		"SERVICE_TRUSTED":    ServiceTrusted, "SERVICE_CONTAINER": ServiceContainer, "SERVICE_SETTLING": ServiceSettling,
-		"SERVICE_GOES_OUT": ServiceGoesOut, "SERVICE_RUNTIME": ServiceRuntime, "SERVICE_CONSOLE": ServiceConsole,
+		"SERVICE_GOES_OUT": ServiceGoesOut, "SERVICE_RUNTIME": ServiceRuntime, "SERVICE_CONSOLE": ServiceConsole, "SERVICE_MANAGER": ServiceManager,
 		"HABIT_STARTUP": HabitStartup, "HABIT_VIA_RUNTIME": HabitViaRuntime,
 		"POWER_SETTINGS": PowerSettings, "POWER_RAW_DISK": PowerRawDisk, "POWER_GROUPS": PowerGroups,
 		"SOCKET_DOCKER": SocketDocker, "SOCKET_CONTAINERD": SocketContainerd, "SOCKET_SYSTEMD": SocketSystemd,
 		"SOCKET_BUS": SocketBus, "SOCKET_VIGIL": SocketVigil, "SOCKET_PUBLIC": SocketPublic,
-		"PATH_LEN": pathLen, "KEY_PATH_LEN": keyPathLen, "PROGRAM_LEN": programLen, "NAME_LEN": nameLen,
+		"PATH_LEN": pathLen, "KEY_PATH_LEN": keyPathLen, "TOOL_LEN": toolLen, "PROGRAM_LEN": programLen, "NAME_LEN": nameLen,
 		"ARG_LEN": argLen, "ARGS": args, "STEPS": steps,
 	}
 	for name, value := range defined {
@@ -197,6 +197,18 @@ func TestDecodesAFact(t *testing.T) {
 	}
 	if len(fact.Args) != 1 || fact.Args[0] != "curl" {
 		t.Errorf("args are %q", fact.Args)
+	}
+}
+
+func TestTheToolsOfAProgramAreToldApart(t *testing.T) {
+	shell, _ := NewProgramKey(1, "/bin/busybox sh")
+	clock, _ := NewProgramKey(1, "/bin/busybox date")
+	if shell == clock || text(shell.Path[:]) != "/bin/busybox" || text(shell.Tool[:]) != "sh" {
+		t.Errorf("keys are %q %q and %q", text(shell.Path[:]), text(shell.Tool[:]), text(clock.Tool[:]))
+	}
+	spaced, _ := NewProgramKey(1, "/srv/my app/run it")
+	if text(spaced.Path[:]) != "/srv/my app/run it" || spaced.Tool != [toolLen]byte{} {
+		t.Errorf("a path with spaces became %q, %q", text(spaced.Path[:]), text(spaced.Tool[:]))
 	}
 }
 

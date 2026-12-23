@@ -864,3 +864,188 @@ func TestSocketsKnowWhoCalls(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTheInventoryIsWrittenWhenItChanges(t *testing.T) {
+	w := newWorld(t)
+	auth, print := publicKey("phone")
+	w.write("/home/deploy/.ssh/authorized_keys", `restrict,command="/usr/bin/backup --token=abc123456789" `+strings.TrimSpace(strings.TrimPrefix(auth, "publickey "))+" phone")
+	w.write("/etc/passwd", passwd+"games:x:5:60::/usr/games:/usr/sbin/nologin\ntoor:x:0:0::/root:/bin/sh\n")
+	w.write("/etc/shadow", "root:*:1::::::\ndeploy:$y$j9T$abc:1::::::\ntoor::1::::::\n")
+	w.write("/etc/group", "sudo:x:27:deploy\ngames:x:60:deploy\n")
+	w.write("/etc/sudoers", "Defaults env_reset\nUser_Alias ADMINS = deploy\n%sudo ALL=(ALL:ALL) ALL\n@includedir /etc/sudoers.d\n")
+	w.write("/etc/sudoers.d/deploy", "deploy ALL=(ALL) NOPASSWD: ALL\n")
+	w.write("/etc/sudoers.d/old.bak", "old ALL=(ALL) ALL\n")
+	w.start()
+
+	got := w.one(fact.HostSurveyed).Inventory
+	if got == nil {
+		t.Fatal("no inventory was written")
+	}
+	if len(got.Keys) != 1 || got.Keys[0].Account != "deploy" || got.Keys[0].Name != "phone" || got.Keys[0].Fingerprint != print {
+		t.Errorf("keys are %+v", got.Keys)
+	}
+	if limited := got.Keys[0].Limited; !strings.HasPrefix(limited, "/usr/bin/backup") || strings.Contains(limited, "abc123456789") {
+		t.Errorf("the key is limited to %q", limited)
+	}
+	odd := map[string]string{}
+	for _, a := range got.Accounts {
+		odd[a.Name] = a.Odd
+	}
+	if len(odd) != 3 || odd["toor"] == "" || odd["root"] != "" {
+		t.Errorf("accounts are %+v", got.Accounts)
+	}
+	if len(got.Sudo) != 2 {
+		t.Errorf("sudo rules are %+v", got.Sudo)
+	}
+
+	w.pass(3 * time.Minute)
+	if n := len(w.of(fact.HostSurveyed)); n != 1 {
+		t.Errorf("an inventory that did not change was written %d times", n)
+	}
+	w.write("/etc/sudoers.d/deploy", "")
+	w.pass(11 * time.Minute)
+	if n := len(w.of(fact.HostSurveyed)); n != 2 {
+		t.Errorf("a changed inventory made %d entries", n)
+	}
+	w.now = w.now.Add(8 * 24 * time.Hour)
+	w.pass(time.Second)
+	if n := len(w.of(fact.HostSurveyed)); n != 3 {
+		t.Errorf("after a week there are %d entries, so the last could be pruned", n)
+	}
+}
+
+func start(author kernel.Author, program string, reasons, phase uint32) kernel.Fact {
+	return kernel.Fact{Kind: kernel.FactProgram, Author: author, Path: program, Detail: reasons, Service: phase, Rule: kernel.RuleProgram,
+		Outcome: kernel.OutcomeWouldRefuse}
+}
+
+// A service that never needed a shell while it ran is how most break-ins are
+// noticed. One it uses while it starts is another matter.
+func TestTheFirstShellOfARunningServiceNeedsTheOwnersWord(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	shop := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/shop.service")}
+	w.pass(3 * time.Second)
+	w.now = w.now.Add(2 * firstDay)
+
+	w.saw(start(shop, "/usr/bin/dash", kernel.ProgramNew, kernel.HabitStartup))
+	if f := w.of(fact.HabitLearned); len(f) != 1 || f[0].Outcome != fact.Seen {
+		t.Fatalf("a shell at startup: %+v", f)
+	}
+	w.saw(start(shop, "/usr/bin/convert", kernel.ProgramNew, 0))
+	w.saw(start(shop, "/usr/bin/dash", kernel.ProgramNew, 0))
+	learned := w.of(fact.HabitLearned)
+	if len(learned) != 3 || learned[1].Outcome != fact.Seen || learned[2].Outcome != fact.WouldRefuse {
+		t.Fatalf("learned %+v", learned)
+	}
+	if f := w.one(fact.ProgramStarted); judge.Of(f).Verdict != judge.Page {
+		t.Errorf("the owner does not hear of %+v", f)
+	}
+}
+
+func TestAProgramSetuidAnywhereIsTold(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	shop := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/shop.service")}
+	w.pass(3 * time.Second)
+	w.saw(kernel.Fact{Kind: kernel.FactDoor, Author: shop, Outcome: kernel.OutcomeWouldRefuse, Rule: kernel.RuleDoors,
+		Detail: kernel.DoorMode, Path: "/var/lib", Name: "tool"})
+	w.pass(time.Second)
+	f := w.one(fact.DoorChanged)
+	if f.Door.Class != fact.Setuid || f.Door.Path != "/var/lib/tool" || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("recorded %+v", f.Door)
+	}
+}
+
+// Once the owner has dealt with a story, the same thing is news again.
+func TestAnAnswerEndsTheRepetition(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	shop := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/shop.service")}
+	w.pass(3 * time.Second)
+	reach := kernel.Fact{Kind: kernel.FactReach, Author: shop, Outcome: kernel.OutcomeRefused, Rule: kernel.RuleReach, Class: kernel.SocketDocker, Name: "/run/docker.sock"}
+	w.saw(reach)
+	w.saw(reach)
+	if n := len(w.of(fact.SocketReached)); n != 1 {
+		t.Fatalf("a repetition is told %d times", n)
+	}
+	w.answer(answer.Answer{Kind: answer.Intruder, Host: "web-1", Story: "abcde", Origin: w.one(fact.SocketReached).Author.Origin})
+	w.saw(reach)
+	if n := len(w.of(fact.SocketReached)); n != 2 {
+		t.Errorf("after the answer it is told %d times", n)
+	}
+}
+
+// The systemd of an account that logs in for the first time on an armed host
+// has to work as it does for everyone else.
+func TestTheUserManagerNeedsNoLearning(t *testing.T) {
+	w := newWorld(t)
+	w.write("/usr/lib/systemd/user-generators/desktop", "x")
+	w.write("/etc/passwd", passwd)
+	w.start()
+	manager := w.group("user.slice/user-1000.slice/user@1000.service/init.scope")
+	unit := w.group("user.slice/user-1000.slice/user@1000.service/app.slice/sync.service")
+	w.pass(3 * time.Second)
+
+	service := w.kernel.services[manager]
+	if service.Flags&kernel.ServiceManager == 0 || service.Reach&(1<<kernel.SocketBus) == 0 || service.Powers == 0 {
+		t.Errorf("the kernel was told %+v", service)
+	}
+	for _, name := range []string{"/usr/lib/systemd/systemd", "/usr/lib/systemd/user-generators/desktop"} {
+		for _, phase := range []uint32{0, kernel.HabitStartup, kernel.HabitViaRuntime} {
+			key, _ := kernel.NewProgramKey(service.ID|phase, name)
+			if _, ok := w.kernel.programs[key]; !ok {
+				t.Errorf("%s may not run in phase %x", name, phase)
+			}
+		}
+	}
+	if name := w.sensor.running[unit].name; name != "sync of deploy" {
+		t.Errorf("a unit of the account is called %q", name)
+	}
+}
+
+func TestAProof(t *testing.T) {
+	w := newWorld(t)
+	w.write("/usr/bin/helper", "x")
+	w.write("/usr/sbin/nginx", "nginx")
+	w.write("/var/lib/dpkg/info/nginx.md5sums", "ee434023cf89d7dfb21f63d64f0f9d74  usr/sbin/nginx\n")
+	shop := "/system.slice/docker-" + strings.Repeat("c", 64) + ".scope"
+	w.docker.containers[strings.Repeat("c", 64)] = docker.Container{ID: strings.Repeat("c", 64), Service: "shop", Lasting: true, Image: "shop:1",
+		ImageID: "sha256:1", Started: w.now.Add(-time.Hour)}
+	w.group(shop)
+	w.start()
+	w.enrol()
+	w.process(700, 1, "/usr/bin/helper", "/system.slice/ssh.service")
+	w.process(701, 1, "/tmp/.x (deleted)", shop)
+	w.process(702, 1, "/memfd:x (deleted)", "/system.slice/ssh.service")
+	w.process(703, 1, "/usr/sbin/nginx", "/system.slice/ssh.service")
+	w.pass(3 * time.Second)
+
+	w.answer(answer.Answer{Kind: answer.Prove, Host: "web-1", Contents: true, Until: w.now.Add(time.Hour)})
+	(<-w.sensor.requests)()
+	w.sensor.flush()
+	proofs := w.of(fact.HostProved)
+	if len(proofs) != 3 {
+		t.Fatalf("a proof has %d parts", len(proofs))
+	}
+	first, found, contents := proofs[0].Proof, proofs[1].Proof, proofs[2].Proof
+	if first.Parts != 3 || first.Files == 0 || first.Matching == 0 || first.ID != found.ID || len(contents.Contents) != 1 {
+		t.Errorf("the proof is %+v, %+v", first, contents)
+	}
+	got := map[string]fact.Finding{}
+	for _, f := range found.Findings {
+		got[f.Path] = f
+	}
+	if f := got["/usr/bin/helper"]; f.Doubt != fact.NoPackage || f.Service != "ssh" {
+		t.Errorf("a program of no package that runs: %+v", f)
+	}
+	if f := got["/tmp/.x"]; f.Doubt != fact.Replaced || f.Service != "shop" {
+		t.Errorf("a program whose file is gone: %+v", f)
+	}
+	if f := got["/memfd:x"]; f.Doubt != fact.NoFile {
+		t.Errorf("a program without a file: %+v", f)
+	}
+	if f, ok := got["/usr/sbin/nginx"]; ok {
+		t.Errorf("a program as its package has it: %+v", f)
+	}
+}

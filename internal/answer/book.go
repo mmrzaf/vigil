@@ -1,6 +1,7 @@
 package answer
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ type Host struct {
 	Allowed map[string][]string
 	// Recovery is the digest of the recovery code.
 	Recovery string
+	// Vouched has the digests of files the owner knows, by path.
+	Vouched map[string]string
 }
 
 // Key is an approved key.
@@ -81,7 +84,7 @@ func (b *Book) Apply(at time.Time, a Answer) {
 		}
 		b.Hosts[a.Host] = &Host{
 			Name: a.Host, Sensor: a.Sensor, Node: a.Node, Since: at,
-			Rules: rules, Allowed: map[string][]string{},
+			Rules: rules, Allowed: map[string][]string{}, Vouched: map[string]string{},
 		}
 	case RemoveHost:
 		delete(b.Hosts, a.Host)
@@ -125,7 +128,11 @@ func (b *Book) Apply(at time.Time, a Answer) {
 		if host != nil {
 			host.Recovery = a.Recovery
 		}
-	case Freeze, Thaw, Undo:
+	case Vouch:
+		if host != nil {
+			maps.Copy(host.Vouched, a.Files)
+		}
+	case Freeze, Thaw, Undo, Prove:
 		// These act once and leave nothing behind here.
 	}
 }

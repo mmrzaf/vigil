@@ -2,6 +2,7 @@ package story
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -70,7 +71,8 @@ func (s *Story) serviceTitle() string {
 		}
 		return happened
 	}
-	for _, code := range []string{"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "foreign-program", "program-on-network", "new-port-of-service"} {
+	for _, code := range []string{"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "service-gave-control",
+		"foreign-program", "program-on-network", "new-port-of-service", "first-shell", "new-behavior-refused"} {
 		if !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == code }) {
 			continue
 		}
@@ -83,15 +85,40 @@ func (s *Story) serviceTitle() string {
 			return pick(name+" was kept from changing the host", name+" changed the host")
 		case "service-wants-control":
 			return pick(name+" was kept from controlling the host", name+" reached for control of the host")
+		case "service-gave-control":
+			return name + " gave a container control of the host"
 		case "foreign-program":
 			return pick("A foreign program in "+name+" was stopped", "A foreign program runs in "+name)
 		case "program-on-network":
 			return pick(name+" was kept from handing out a connection", name+" handed a connection to an unusual program")
 		case "new-port-of-service":
 			return pick(name+" was kept from opening a port", name+" opened a new port to the internet")
+		case "first-shell":
+			return pick(name+" was kept from starting a shell", name+" started a shell")
+		case "new-behavior-refused":
+			return name + " was kept from " + s.firstRefused()
 		}
 	}
 	return name + " did something new"
+}
+
+// firstRefused says what a service was kept from.
+func (s *Story) firstRefused() string {
+	for _, m := range s.Moments {
+		f := m.Fact
+		if f.Outcome != fact.Refused {
+			continue
+		}
+		switch {
+		case f.Kind == fact.ProgramStarted && f.Program != nil:
+			return "running " + show(path.Base(f.Program.Path))
+		case f.Kind == fact.WentOut:
+			return "calling the internet"
+		case f.Kind == fact.SocketReached && f.Socket != nil && f.Socket.Class == fact.Bus:
+			return "reaching the system bus"
+		}
+	}
+	return "doing something new"
 }
 
 func (s *Story) workTitle() string {

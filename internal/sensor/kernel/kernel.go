@@ -112,6 +112,26 @@ func Load() (*Kernel, error) {
 	return k, nil
 }
 
+// Weigh loads the programs without attaching them, and returns how much work
+// each was for the verifier. The kernel gives up at a million steps, and
+// another version may need more of them.
+func Weigh() (map[string]string, error) {
+	spec, err := loadSpec()
+	if err != nil {
+		return nil, err
+	}
+	collection, err := ebpf.NewCollectionWithOptions(spec, ebpf.CollectionOptions{Programs: ebpf.ProgramOptions{LogLevel: ebpf.LogLevelStats}})
+	if err != nil {
+		return nil, fmt.Errorf("load the kernel programs: %w", err)
+	}
+	defer collection.Close()
+	weights := map[string]string{}
+	for name, program := range collection.Programs {
+		weights[name] = strings.TrimSpace(program.VerifierLog)
+	}
+	return weights, nil
+}
+
 // Attach opens the maps of a kernel part that is already running, to look at
 // it from beside the sensor.
 func Attach() (*Kernel, error) {
@@ -428,15 +448,23 @@ func (k *Kernel) SetTemporary(folders map[InodeKey]uint32) error {
 	return replace(k, "temporary", folders)
 }
 
-// SetShells replaces the names of programs that count as shells.
+// SetShells replaces the names of programs that count as shells, and tells
+// the kernel which programs are many tools in one.
 func (k *Kernel) SetShells(names []string) error {
-	want := map[[16]byte]uint32{}
-	for _, name := range names {
-		var key [16]byte
-		copy(key[:15], name)
-		want[key] = 1
+	if err := replace(k, "many_tools", nameSet(manyTools)); err != nil {
+		return err
 	}
-	return replace(k, "shells", want)
+	return replace(k, "shells", nameSet(names))
+}
+
+func nameSet(names []string) map[[toolLen]byte]uint32 {
+	set := map[[toolLen]byte]uint32{}
+	for _, name := range names {
+		var key [toolLen]byte
+		copy(key[:toolLen-1], name)
+		set[key] = 1
+	}
+	return set
 }
 
 // SetRule sets what a rule does.
@@ -528,4 +556,65 @@ func (k *Kernel) Askers() ([]Asker, error) {
 	}
 	slices.SortFunc(askers, func(a, b Asker) int { return int(b.At - a.At) })
 	return askers, nil
+}
+
+// Health is how the kernel part is doing, for whoever looks from beside the
+// sensor.
+type Health struct {
+	// Attached counts the programs in place, and Wanted those there should be.
+	Attached, Wanted int
+	// Beat is how long ago the sensor gave its last sign of life.
+	Beat time.Duration
+	// Armed counts the rules that refuse.
+	Armed   int
+	Dropped uint64
+	// Current is set when the programs are those of this version.
+	Current bool
+}
+
+// Check looks at the running kernel part.
+func Check() (Health, error) {
+	var h Health
+	spec, err := loadSpec()
+	if err != nil {
+		return h, err
+	}
+	for name := range spec.Programs {
+		if name != labelProgram && name != relabelProgram {
+			h.Wanted++
+		}
+	}
+	k, err := Attach()
+	if err != nil {
+		return h, err
+	}
+	defer k.Close()
+	pinned, err := os.ReadDir(filepath.Join(PinFolder, "links"))
+	if err != nil {
+		return h, fmt.Errorf("list the pinned programs: %w", err)
+	}
+	h.Attached, h.Current = len(pinned), true
+	for _, entry := range pinned {
+		h.Current = h.Current && strings.HasPrefix(entry.Name(), build()+"-")
+	}
+	var at uint64
+	if err := k.collection.Maps["beat"].Lookup(uint32(0), &at); err != nil {
+		return h, fmt.Errorf("read the last sign of life: %w", err)
+	}
+	var now unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		return h, fmt.Errorf("read the clock: %w", err)
+	}
+	h.Beat = time.Duration(now.Nano()) - time.Duration(at)
+	for rule := RuleStranger; rule <= RuleSelf; rule++ {
+		var mode uint32
+		if err := k.collection.Maps["rules"].Lookup(uint32(rule), &mode); err != nil {
+			return h, fmt.Errorf("read a rule: %w", err)
+		}
+		if Mode(mode) == ModeArmed {
+			h.Armed++
+		}
+	}
+	h.Dropped, err = k.Dropped()
+	return h, err
 }

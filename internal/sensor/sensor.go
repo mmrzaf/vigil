@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/answer"
@@ -93,6 +94,8 @@ type Sensor struct {
 	// unsaved counts facts that could not be written.
 	unsaved  int
 	requests chan func()
+	// tasks are the ones that go on beside the loop.
+	tasks sync.WaitGroup
 
 	book      *answer.Book
 	ownerHead journal.Head
@@ -136,6 +139,7 @@ type state struct {
 	Ports      map[string]openPort    `json:"ports"`
 	Containers map[string]known       `json:"containers"`
 	Changes    map[string][]versioned `json:"changes"`
+	Surveyed   surveyed               `json:"surveyed"`
 	// Answered is the last of the owner's answers that was acted on.
 	Answered uint64 `json:"answered"`
 }
@@ -166,13 +170,16 @@ func New(cfg Config) (*Sensor, error) {
 	}
 	s.state.fill()
 	if damage != nil {
-		s.record(fact.Fact{Kind: fact.JournalDamaged, Author: vigil, Outcome: fact.Seen,
-			Text: fmt.Sprintf("%v; the damaged files are in %s", damage.Cause, damage.Moved)})
+		s.record(damaged(damage))
 	}
 	if err := s.loadAnswers(); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+func damaged(d *journal.Damage) fact.Fact {
+	return fact.Fact{Kind: fact.JournalDamaged, Author: vigil, Outcome: fact.Seen, Text: fmt.Sprintf("%v; what was found is in %s", d.Cause, d.Moved)}
 }
 
 func (st *state) fill() {
@@ -211,7 +218,7 @@ func (s *Sensor) Start(ctx context.Context) error {
 	if s.first {
 		s.state.Since = s.Now()
 	}
-	if err := s.Kernel.SetShells(shells); err != nil {
+	if err := s.Kernel.SetShells(fact.Shells); err != nil {
 		return err
 	}
 	if err := s.Kernel.SetPrograms(s.programs()); err != nil {
@@ -308,6 +315,7 @@ func (s *Sensor) Do(ctx context.Context, work func()) error {
 }
 
 func (s *Sensor) stop() error {
+	s.tasks.Wait()
 	s.flushRepeats(true)
 	s.record(fact.Fact{Kind: fact.SensorStopping, Author: vigil, Outcome: fact.Seen})
 	s.flush()
@@ -357,6 +365,9 @@ func (s *Sensor) Tick(ctx context.Context) {
 	if s.every("doors", 10*time.Minute) {
 		s.try("look at the doors", s.scanDoors(ctx))
 	}
+	if s.every("survey", time.Minute) {
+		s.try("look over who can get in", s.survey(ctx))
+	}
 	if s.every("attempts", time.Hour) {
 		s.reportAttempts()
 	}
@@ -405,6 +416,9 @@ func (s *Sensor) flush() {
 	}
 	s.out = s.out[:0]
 	s.dirty = true
+	if damage := s.journal.TakeDamage(); damage != nil {
+		s.record(damaged(damage))
+	}
 	if s.unsaved > 0 {
 		missed := s.unsaved
 		s.unsaved = 0

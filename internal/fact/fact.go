@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -50,6 +52,7 @@ const (
 	StoryThawed    Kind = "story.thawed"
 	StoryUndone    Kind = "story.undone"
 	HostSurveyed   Kind = "host.surveyed"
+	HostProved     Kind = "host.proved"
 )
 
 // Outcome says whether the thing happened.
@@ -219,6 +222,23 @@ func (p *Program) Has(reason Reason) bool {
 	return false
 }
 
+// Shells are programs that give whoever holds their input the run of the
+// place.
+var Shells = []string{
+	"sh", "bash", "dash", "ash", "zsh", "ksh", "mksh", "csh", "tcsh", "fish", "busybox", "toybox",
+	"python3", "perl", "ruby", "php", "node", "lua", "nc", "ncat", "nc.openbsd", "nc.traditional", "socat", "telnet",
+}
+
+// IsShell reports whether the program is a shell. A program that is many
+// tools in one is written with the tool behind it: "/bin/busybox sh".
+func (p *Program) IsShell() bool {
+	name := path.Base(p.Path)
+	if _, tool, ok := strings.Cut(name, " "); ok {
+		name = tool
+	}
+	return slices.Contains(Shells, name)
+}
+
 // Network is the other end of a connection, or a listening port.
 type Network struct {
 	Address  string `json:"address"`
@@ -316,6 +336,7 @@ type Package struct {
 type Inventory struct {
 	Keys       []HeldKey `json:"keys,omitempty"`
 	Accounts   []Held    `json:"accounts,omitempty"`
+	Sudo       []Held    `json:"sudo,omitempty"`
 	Ports      []Held    `json:"ports,omitempty"`
 	Containers []Held    `json:"containers,omitempty"`
 }
@@ -337,6 +358,71 @@ type Held struct {
 	Odd string `json:"odd,omitempty"`
 }
 
+// Doubt says why a file or a running program does not speak for itself.
+type Doubt string
+
+const (
+	// NoPackage is a file that no package delivered.
+	NoPackage Doubt = "no-package"
+	// Differs is a file that is not what its package delivered.
+	Differs Doubt = "differs"
+	// Edited is a configuration file that was changed, as they may be.
+	Edited Doubt = "edited"
+	// Missing is a file its package delivered and that is gone.
+	Missing Doubt = "missing"
+	// AddedLater is a program in a container that is not from its image.
+	AddedLater Doubt = "added-later"
+	// Replaced is a running program whose file was replaced or deleted.
+	Replaced Doubt = "replaced"
+	// NoFile is a running program that never had a file.
+	NoFile Doubt = "no-file"
+)
+
+// Finding is a file or a running program that its package does not explain.
+type Finding struct {
+	Path    string `json:"path"`
+	Doubt   Doubt  `json:"doubt"`
+	Package string `json:"package,omitempty"`
+	// Service is where it runs, for a program that was found running.
+	Service string `json:"service,omitempty"`
+	Digest  string `json:"digest,omitempty"`
+}
+
+// Contents is what a host holds of one package, for comparing it with the
+// package itself.
+type Contents struct {
+	Package string `json:"package"`
+	Version string `json:"version"`
+	// Digests has a digest for each of the package's files that were looked
+	// at, in the order of their paths. They are cut to DigestLength.
+	Digests string `json:"digests"`
+}
+
+// DigestLength is the length of a digest in Contents: sixteen bytes of a
+// SHA-256 digest, in base64. MissingDigest stands for a file that is gone.
+const (
+	DigestLength  = 22
+	MissingDigest = "----------------------"
+)
+
+// Proof is what comparing a host with its packages came to. It comes in as
+// many parts as it needs, and the first one has the totals.
+type Proof struct {
+	// ID is the number of the owner's answer that asked for it.
+	ID    uint64 `json:"id"`
+	Part  int    `json:"part"`
+	Parts int    `json:"parts"`
+
+	Files    int       `json:"files,omitempty"`
+	Matching int       `json:"matching,omitempty"`
+	Running  int       `json:"running,omitempty"`
+	Findings []Finding `json:"findings,omitempty"`
+	// More counts the findings that did not fit.
+	More int `json:"more,omitempty"`
+
+	Contents []Contents `json:"contents,omitempty"`
+}
+
 // Fact is one entry in a host's journal.
 type Fact struct {
 	Kind    Kind    `json:"kind"`
@@ -354,6 +440,7 @@ type Fact struct {
 	Container *Container `json:"container,omitempty"`
 	Packages  []Package  `json:"packages,omitempty"`
 	Inventory *Inventory `json:"inventory,omitempty"`
+	Proof     *Proof     `json:"proof,omitempty"`
 
 	// Power is the name of a capability or of a guarded kernel facility.
 	Power string `json:"power,omitempty"`
@@ -433,14 +520,24 @@ func (f *Fact) trim() {
 		}
 	}
 	if i := f.Inventory; i != nil {
-		i.Keys, i.Accounts, i.Ports, i.Containers = limit(i.Keys), limit(i.Accounts), limit(i.Ports), limit(i.Containers)
+		i.Keys, i.Accounts, i.Sudo = limit(i.Keys), limit(i.Accounts), limit(i.Sudo)
+		i.Ports, i.Containers = limit(i.Ports), limit(i.Containers)
 		for k := range i.Keys {
 			cut(&i.Keys[k].Account, &i.Keys[k].Name, &i.Keys[k].Fingerprint, &i.Keys[k].Limited)
 		}
-		for _, list := range [][]Held{i.Accounts, i.Ports, i.Containers} {
+		for _, list := range [][]Held{i.Accounts, i.Sudo, i.Ports, i.Containers} {
 			for k := range list {
 				cut(&list[k].Name, &list[k].About, &list[k].Odd)
 			}
+		}
+	}
+	if p := f.Proof; p != nil {
+		p.Findings, p.Contents = limit(p.Findings), limit(p.Contents)
+		for i := range p.Findings {
+			cut(&p.Findings[i].Path, &p.Findings[i].Package, &p.Findings[i].Service, &p.Findings[i].Digest)
+		}
+		for i := range p.Contents {
+			cut(&p.Contents[i].Package, &p.Contents[i].Version)
 		}
 	}
 	if l := f.Login; l != nil {

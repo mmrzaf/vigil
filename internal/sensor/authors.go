@@ -32,13 +32,6 @@ type running struct {
 	pushed    kernel.Service
 }
 
-// shells are programs that give whoever holds their input the run of the
-// place.
-var shells = []string{
-	"sh", "bash", "dash", "ash", "zsh", "ksh", "mksh", "csh", "tcsh", "fish", "busybox", "toybox",
-	"python3", "perl", "ruby", "php", "node", "lua", "nc", "ncat", "nc.openbsd", "nc.traditional", "socat", "telnet",
-}
-
 // machinery are units that act for the system or the owner by design. What
 // they are asked to do is judged by who may ask.
 var machinery = []string{
@@ -104,10 +97,11 @@ func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 		}
 		r.container, r.name, r.started = &container, s.serviceName(container), container.Started
 	case groups.UserUnit:
-		r.name = fmt.Sprintf("%s (user %s)", group.Name, group.User)
-		if strings.HasSuffix(group.Path, ".service") && strings.Contains(path.Base(group.Path), "user@") || group.Name == "user manager" {
-			r.flags |= kernel.ServiceRuntime
+		if group.Name == userManager {
+			r.flags |= kernel.ServiceManager
+			break
 		}
+		r.name = group.Name + " of " + s.accountName(group.User)
 	case groups.Session:
 		// A session says nothing about who is in it. Its login does.
 		r.name = "session " + group.Name
@@ -126,6 +120,19 @@ func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 	case groups.Folder:
 	}
 	return r
+}
+
+// accountName returns the name of an account by its number.
+func (s *Sensor) accountName(uid string) string {
+	accounts, err := s.Host.Accounts()
+	if err == nil {
+		for _, account := range accounts {
+			if account.UID == uid {
+				return account.Name
+			}
+		}
+	}
+	return "user " + uid
 }
 
 // serviceName is the name habits are kept under. A container that does one
@@ -201,9 +208,13 @@ func (s *Sensor) describe(name string, flags uint32, started time.Time) kernel.S
 	if flags&kernel.ServiceTrusted != 0 {
 		return service
 	}
-	// These have to talk to the sensor to do their work.
-	if isServer(name) || name == "vigil-node" {
-		service.Reach |= 1 << kernel.SocketVigil
+	for _, class := range builtIn[name].reach {
+		service.Reach |= 1 << socketNumbers[class]
+	}
+	for _, power := range builtIn[name].powers {
+		if n, ok := powerNumber(power); ok {
+			service.Powers |= 1 << n
+		}
 	}
 	known := s.state.Ledger.Services[name]
 	if known == nil {
@@ -238,11 +249,53 @@ func (s *Sensor) describe(name string, flags uint32, started time.Time) kernel.S
 // everyones are programs that are part of how any service starts.
 var everyones = []string{"/usr/lib/systemd/systemd-executor", "/usr/sbin/unix_chkpwd"}
 
-// builtIn are programs without which nobody could log in. They do not have to
-// be learned, so that no mistake in learning can lock the owner out.
-var builtIn = map[string][]string{
-	"ssh":  {"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
-	"sshd": {"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
+// given is what a service may do without having been seen doing it, because
+// nobody could log in otherwise. No mistake in learning can lock the owner
+// out.
+type given struct {
+	programs []string
+	// folders are looked into for more programs. Packages add to them.
+	folders []string
+	reach   []fact.SocketClass
+	powers  []string
+	// onNetwork is set when its programs are handed connections.
+	onNetwork bool
+}
+
+var sshServer = given{
+	programs:  []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
+	reach:     []fact.SocketClass{fact.VigilSock},
+	onNetwork: true,
+}
+
+// userManager is the name of the systemd that runs for everyone who logs in.
+const userManager = "user manager"
+
+var builtIn = map[string]given{
+	"ssh": sshServer, "sshd": sshServer,
+	"vigil-node": {reach: []fact.SocketClass{fact.VigilSock}},
+	userManager: {
+		programs: []string{"/usr/lib/systemd/systemd", "/usr/bin/systemctl"},
+		folders:  []string{"/usr/lib/systemd/user-generators", "/usr/lib/systemd/user-environment-generators"},
+		reach:    []fact.SocketClass{fact.Bus},
+		// It asks the kernel whether it could filter a unit's traffic.
+		powers: []string{"bpf", "perfmon"},
+	},
+}
+
+func (s *Sensor) givenPrograms(name string) []string {
+	programs := slices.Clone(builtIn[name].programs)
+	for _, folder := range builtIn[name].folders {
+		entries, err := os.ReadDir(filepath.Join(s.Host.Root, folder))
+		if err != nil {
+			// No package brought any.
+			continue
+		}
+		for _, entry := range entries {
+			programs = append(programs, path.Join(folder, entry.Name()))
+		}
+	}
+	return programs
 }
 
 // programs returns every program habit in the kernel's form.
@@ -253,11 +306,15 @@ func (s *Sensor) programs() map[kernel.ProgramKey]uint32 {
 			programs[key] = 0
 		}
 	}
-	for unit, names := range builtIn {
-		for _, name := range names {
-			for _, phase := range []habit.Phase{habit.Running, habit.Startup} {
+	for unit, may := range builtIn {
+		var accepted uint32
+		if may.onNetwork {
+			accepted = kernel.ProgramOnNetwork
+		}
+		for _, name := range s.givenPrograms(unit) {
+			for _, phase := range []habit.Phase{habit.Running, habit.Startup, habit.OnRequest} {
 				if key, ok := s.programKey(unit, habit.Habit{Kind: habit.Program, What: name, Phase: phase}); ok {
-					programs[key] = kernel.ProgramOnNetwork
+					programs[key] = accepted
 				}
 			}
 		}

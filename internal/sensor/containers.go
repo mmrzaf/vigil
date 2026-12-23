@@ -128,7 +128,6 @@ type openPort struct {
 	Address  string `json:"address"`
 	Public   bool   `json:"public"`
 	Program  string `json:"program,omitempty"`
-	Service  string `json:"service,omitempty"`
 }
 
 // listen is who the kernel saw open a port.

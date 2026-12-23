@@ -295,7 +295,7 @@ func TestEveryFactCanBeSaid(t *testing.T) {
 		fact.FileWritten, fact.FileRead, fact.PortOpened, fact.NamespaceMade, fact.PortClosed, fact.ContainerStarted,
 		fact.ContainerRemoved, fact.PackagesChanged, fact.LoginStarted, fact.LoginEnded, fact.LoginsFailed,
 		fact.SensorStarted, fact.SensorStopping, fact.SensorBlind, fact.JournalDamaged, fact.HabitLearned, fact.RuleSet,
-		fact.AnswerApplied, fact.AnswerRefused, fact.StoryFrozen, fact.StoryThawed, fact.StoryUndone, fact.HostSurveyed,
+		fact.AnswerApplied, fact.AnswerRefused, fact.StoryFrozen, fact.StoryThawed, fact.StoryUndone, fact.HostSurveyed, fact.HostProved,
 	} {
 		for _, outcome := range []fact.Outcome{fact.Seen, fact.WouldRefuse, fact.Refused} {
 			said := Say(fact.Fact{Kind: kind, Author: nobody, Outcome: outcome})

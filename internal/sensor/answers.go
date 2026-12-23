@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -173,6 +174,11 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 	if a.Host != "" && a.Host != s.Name {
 		return
 	}
+	if a.Origin != "" {
+		// The owner has dealt with what this author did. The next time is
+		// news again and not a repetition.
+		maps.DeleteFunc(s.recent, func(_ string, r *repeat) bool { return r.fact.Author.Origin == a.Origin })
+	}
 	if a.Acts() && s.Now().After(a.Until) {
 		s.record(fact.Fact{Kind: fact.AnswerApplied, Outcome: fact.Refused, Author: owner, Story: a.Story,
 			Text: string(a.Kind) + " came too late"})
@@ -196,9 +202,11 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 		s.freeze(a, a.Kind == answer.Freeze)
 	case answer.Undo:
 		s.undo(ctx, a)
+	case answer.Prove:
+		s.prove(ctx, got.seq, a.Contents)
 	case answer.ApproveKey, answer.RevokeKey, answer.ApprovePlace, answer.RevokePlace, answer.SharePlace,
-		answer.RemoveHost, answer.AddLaptop, answer.Intruder, answer.SetRecovery:
-		// These count for every login, which is judged again afterwards.
+		answer.RemoveHost, answer.AddLaptop, answer.Intruder, answer.SetRecovery, answer.Vouch:
+		// These change what counts, and there is nothing to do right now.
 	}
 }
 

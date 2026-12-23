@@ -38,6 +38,10 @@ func TestTheTable(t *testing.T) {
 	}
 	self := fact.Fact{Kind: fact.ProcessTouched, Author: author(fact.Service), Rule: fact.RuleSelf, Outcome: fact.Refused}
 
+	shell := func(also ...fact.Reason) fact.Fact {
+		return fact.Fact{Kind: fact.ProgramStarted, Author: author(fact.Service), Outcome: fact.Seen, Rule: fact.RuleProgram,
+			Program: &fact.Program{Path: "/bin/busybox sh", Reasons: append(also, fact.NewProgram)}}
+	}
 	for name, c := range map[string]struct {
 		fact fact.Fact
 		want Verdict
@@ -88,7 +92,10 @@ func TestTheTable(t *testing.T) {
 		"a shell on the network, rehearsing": {program(fact.Service, fact.WouldRefuse, fact.RuleShell, fact.OnNetwork), Page, "shell-on-network"},
 		"a new program while learning":       {program(fact.Service, fact.WouldRefuse, fact.RuleProgram, fact.NewProgram), Quiet, "ordinary"},
 		"a new program after a deploy":       {program(fact.Service, fact.Seen, fact.RuleProgram, fact.NewProgram), Quiet, "ordinary"},
-		"a new program when armed":           {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NewProgram), Notice, "new-behavior-refused"},
+		"a new program when armed":           {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NewProgram), Page, "new-behavior-refused"},
+		"the first shell while it runs":      {shell(), Page, "first-shell"},
+		"a shell while it starts":            {shell(fact.AtStartup), Quiet, "ordinary"},
+		"a shell the owner asked for":        {shell(fact.OnRequest), Quiet, "ordinary"},
 		"a program from memory":              {program(fact.Service, fact.WouldRefuse, fact.RuleProgram, fact.NewProgram, fact.InMemory), Page, "foreign-program"},
 		"a program copied into a container":  {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NotInImage), Page, "foreign-program"},
 		"a copied shell on the network":      {program(fact.Service, fact.Refused, fact.RuleProgram, fact.NewProgram, fact.OnNetwork), Page, "program-on-network"},
@@ -97,11 +104,13 @@ func TestTheTable(t *testing.T) {
 		"a service reaches Docker":           {reach(fact.Service, fact.Docker, fact.WouldRefuse), Page, "service-wants-control"},
 		"a service finds the bus":            {reach(fact.Service, fact.Bus, fact.WouldRefuse), Quiet, "ordinary"},
 		"a service goes out first":           {fact.Fact{Kind: fact.WentOut, Author: author(fact.Service), Outcome: fact.WouldRefuse}, Quiet, "ordinary"},
-		"a database goes out when armed":     {fact.Fact{Kind: fact.WentOut, Author: author(fact.Service), Outcome: fact.Refused}, Notice, "new-behavior-refused"},
-		"a service signals Vigil":            {self, Page, "vigil-attacked"},
-		"a service opens a new public port":  {port(fact.Service, true, fact.WouldRefuse), Page, "new-port-of-service"},
-		"a service opens its usual port":     {port(fact.Service, true, fact.Seen), Quiet, "ordinary"},
-		"a robot does something new":         {door(fact.Robot, fact.Keys, fact.WouldRefuse), Page, "service-changed-door"},
+		"a database goes out when armed":     {fact.Fact{Kind: fact.WentOut, Author: author(fact.Service), Outcome: fact.Refused}, Page, "new-behavior-refused"},
+		"a service starts a strong container": {fact.Fact{Kind: fact.ContainerStarted, Author: author(fact.Service), Outcome: fact.Seen,
+			Container: &fact.Container{Name: "helper", Gained: []string{"privileged"}}}, Page, "service-gave-control"},
+		"a service signals Vigil":           {self, Page, "vigil-attacked"},
+		"a service opens a new public port": {port(fact.Service, true, fact.WouldRefuse), Page, "new-port-of-service"},
+		"a service opens its usual port":    {port(fact.Service, true, fact.Seen), Quiet, "ordinary"},
+		"a robot does something new":        {door(fact.Robot, fact.Keys, fact.WouldRefuse), Page, "service-changed-door"},
 
 		// Nobody saw it.
 		"a key appeared":          {door(fact.Unknown, fact.Keys, fact.Seen, added), Page, "unseen-door"},

@@ -6,7 +6,8 @@
 #define VIGIL_H
 
 #define PATH_LEN 256
-#define KEY_PATH_LEN 252
+#define KEY_PATH_LEN 236
+#define TOOL_LEN 16
 #define PROGRAM_LEN 96
 #define NAME_LEN 64
 #define ARG_LEN 64
@@ -109,6 +110,8 @@ enum service_flags {
 	SERVICE_RUNTIME = 1 << 4,
 	// The provider's console: its processes act for the owner.
 	SERVICE_CONSOLE = 1 << 5,
+	// The systemd of one account, which starts units as the first one does.
+	SERVICE_MANAGER = 1 << 6,
 };
 
 // Powers beyond the capability numbers, kept in the same bit set.
@@ -165,6 +168,9 @@ struct name_key {
 
 struct program_key {
 	__u32 service;
+	// Which of its tools a program with many is asked to be: busybox is a
+	// shell or a clock, depending on the name it is called by.
+	char tool[TOOL_LEN];
 	char path[KEY_PATH_LEN];
 };
 

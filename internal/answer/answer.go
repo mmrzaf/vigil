@@ -44,6 +44,11 @@ const (
 	Undo     Kind = "story.undo"
 
 	SetRecovery Kind = "recovery.set"
+
+	// Prove has a host compare its files with its packages.
+	Prove Kind = "host.prove"
+	// Vouch says that files no package explains are as they should be.
+	Vouch Kind = "files.vouch"
 )
 
 // Mode is what a rule does.
@@ -100,6 +105,12 @@ type Answer struct {
 	// Recovery is the digest of the recovery code.
 	Recovery string `json:"recovery,omitempty"`
 
+	// Contents asks for what is needed to compare the host with the packages
+	// themselves.
+	Contents bool `json:"contents,omitempty"`
+	// Files has the digests of the files the owner vouches for, by path.
+	Files map[string]string `json:"files,omitempty"`
+
 	// Until is when an instruction to act stops being valid.
 	Until time.Time `json:"until,omitzero"`
 }
@@ -107,7 +118,7 @@ type Answer struct {
 // Acts reports whether the answer tells a host to do something once, as
 // opposed to changing what counts from now on.
 func (a Answer) Acts() bool {
-	return a.Kind == Freeze || a.Kind == Thaw || a.Kind == Undo
+	return a.Kind == Freeze || a.Kind == Thaw || a.Kind == Undo || a.Kind == Prove
 }
 
 // Check refuses an answer that does not make sense.
@@ -174,15 +185,28 @@ func (a Answer) Check() error {
 		if a.Host == "" || a.Service == "" || a.Habit == "" {
 			return errors.New("a habit needs a host, a service and the habit")
 		}
+	case Vouch:
+		if a.Host == "" || len(a.Files) == 0 {
+			return errors.New("the host or the files are missing")
+		}
+		for name, digest := range a.Files {
+			if !strings.HasPrefix(name, "/") || digest == "" {
+				return fmt.Errorf("%q is not a file with a digest", name)
+			}
+		}
+	case Prove:
+		if a.Host == "" {
+			return errors.New("the host is missing")
+		}
 	case Mine, Intruder, Freeze, Thaw, Undo:
 		if a.Host == "" || a.Story == "" {
 			return errors.New("the host or the story is missing")
 		}
-		if a.Acts() && a.Until.IsZero() {
-			return errors.New("an instruction to act needs an end")
-		}
 	default:
 		return fmt.Errorf("there is no answer %q", a.Kind)
+	}
+	if a.Acts() && a.Until.IsZero() {
+		return errors.New("an instruction to act needs an end")
 	}
 	return nil
 }

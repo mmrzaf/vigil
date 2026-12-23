@@ -167,6 +167,9 @@ func ruleOf(kind habit.Kind) fact.Rule {
 func (s *Sensor) onProgram(k kernel.Fact, f fact.Fact) {
 	f.Kind = fact.ProgramStarted
 	f.Program = &fact.Program{Path: k.Path, Args: redact.Args(k.Args)}
+	if k.Name != "" {
+		f.Program.Path += " " + k.Name
+	}
 	add := func(reason fact.Reason) { f.Program.Reasons = append(f.Program.Reasons, reason) }
 	if f.Author.Kind == fact.Stranger {
 		if f.Rule == fact.RuleStranger {
