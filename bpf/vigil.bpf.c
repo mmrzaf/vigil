@@ -41,6 +41,12 @@ char LICENSE[] SEC("license") = "Dual MIT/GPL";
 #define CGROUP2_MAGIC 0x63677270
 #define PROC_MAGIC 0x9fa0
 #define SYSFS_MAGIC 0x62656572
+#define DEBUGFS_MAGIC 0x64626720
+#define TRACEFS_MAGIC 0x74726163
+#define SECURITYFS_MAGIC 0x73636673
+#define CONFIGFS_MAGIC 0x62656570
+#define EFIVARFS_MAGIC 0xde5e81e4
+#define BINFMTFS_MAGIC 0x42494e4d
 #define ANON_INODE_MAGIC 0x09041934
 #define PID_FS_MAGIC 0x50494446
 
@@ -52,6 +58,7 @@ char LICENSE[] SEC("license") = "Dual MIT/GPL";
 #define AF_INET 2
 #define AF_INET6 10
 
+#define CAP_SETFCAP 31
 #define CAP_SYS_MODULE 16
 #define CAP_SYS_RAWIO 17
 #define CAP_SYS_PTRACE 19
@@ -140,6 +147,25 @@ struct {
 	__type(key, struct inode_key);
 	__type(value, __u32);
 } temporary SEC(".maps");
+
+// Folders that no service has any business in, however deep. They hold what
+// the system and the owner run without looking.
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 1024);
+	__type(key, struct inode_key);
+	__type(value, __u32);
+} trees SEC(".maps");
+
+// Folders with doors somewhere below them. Moving one away takes the doors
+// with it, and leaves room for others under the same names.
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 8192);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, struct inode_key);
+	__type(value, __u32);
+} above SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -902,7 +928,17 @@ static __always_inline bool in_proc_sys(struct dentry *dentry)
 
 // The class of a door known by itself: by its name in its folder, or by its
 // inode, which also finds it through another link.
-static __always_inline __u32 class_of_file(struct dentry *dentry, struct inode *folder)
+static __always_inline __u32 class_for(__u32 value, const struct service *service)
+{
+	__u32 only = value >> DOOR_CLASS_BITS;
+
+	if (only && service && service->id == only)
+		return 0;
+	return value & DOOR_CLASS_MASK;
+}
+
+static __always_inline __u32 class_of_file(struct dentry *dentry, struct inode *folder,
+					   const struct service *service)
 {
 	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
 	struct name_key name = {};
@@ -915,13 +951,13 @@ static __always_inline __u32 class_of_file(struct dentry *dentry, struct inode *
 					  BPF_CORE_READ(dentry, d_name.name));
 		class = bpf_map_lookup_elem(&named_doors, &name);
 		if (class)
-			return *class;
+			return class_for(*class, service);
 	}
 	if (inode) {
 		key = key_of(inode);
 		class = bpf_map_lookup_elem(&doors, &key);
 		if (class)
-			return *class;
+			return class_for(*class, service);
 	}
 	return 0;
 }
@@ -939,11 +975,57 @@ static __always_inline __u32 class_of_folder(struct inode *folder)
 	return class ? *class : 0;
 }
 
-static __always_inline __u32 door_class(struct dentry *dentry, struct inode *folder)
+static __always_inline __u32 door_class(struct dentry *dentry, struct inode *folder,
+					const struct service *service)
 {
-	__u32 class = class_of_file(dentry, folder);
+	__u32 class = class_of_file(dentry, folder, service);
 
 	return class ? class : class_of_folder(folder);
+}
+
+// Whether an entry of a home folder is hidden, which is where programs keep
+// what they do on their own. Caches are only read as data.
+static __always_inline bool is_hidden(struct dentry *dentry)
+{
+	char name[8] = {};
+
+	bpf_probe_read_kernel_str(name, sizeof(name), BPF_CORE_READ(dentry, d_name.name));
+	if (name[0] != '.')
+		return false;
+	return !(name[1] == 'c' && name[2] == 'a' && name[3] == 'c' && name[4] == 'h' &&
+		 name[5] == 'e' && !name[6]);
+}
+
+// The class of the guarded tree that something lies in. Asked only about what
+// services change, because it walks all the way up.
+static __always_inline __u32 class_of_tree(struct dentry *dentry, const struct service *service)
+{
+	struct dentry *below = NULL;
+	int i;
+
+	for (i = 0; i < TEMP_DEPTH; i++) {
+		struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+		struct dentry *parent = BPF_CORE_READ(dentry, d_parent);
+
+		if (inode) {
+			struct inode_key key = key_of(inode);
+			__u32 *tree = bpf_map_lookup_elem(&trees, &key);
+
+			if (tree) {
+				if ((*tree & TREE_HIDDEN) && !(below && is_hidden(below)))
+					return 0;
+				if ((*tree & TREE_HOST_ONLY) && service &&
+				    (service->flags & SERVICE_CONTAINER))
+					return 0;
+				return *tree & DOOR_CLASS_MASK;
+			}
+		}
+		if (!parent || parent == dentry)
+			return 0;
+		below = dentry;
+		dentry = parent;
+	}
+	return 0;
 }
 
 static __always_inline __u32 decide_door(const struct author *author,
@@ -959,6 +1041,20 @@ static __always_inline __u32 decide_door(const struct author *author,
 		return OUTCOME_SEEN;
 	*rule = RULE_DOORS;
 	return decide_habit(RULE_DOORS, service, false);
+}
+
+// The class of the doors below a folder that is about to be moved or replaced.
+static __always_inline __u32 class_above(struct dentry *dentry)
+{
+	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+	struct inode_key key;
+	__u32 *class;
+
+	if (!inode || (BPF_CORE_READ(inode, i_mode) & S_IFMT) != S_IFDIR)
+		return 0;
+	key = key_of(inode);
+	class = bpf_map_lookup_elem(&above, &key);
+	return class ? *class : 0;
 }
 
 // A change to a name in a folder.
@@ -977,10 +1073,11 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 	// The sensor knows what it does itself.
 	if (author.flags & AUTHOR_VIGIL)
 		return 0;
+	service = service_of(&author);
 	// What replaces a file matters more than the folder it happens in.
-	class = to ? class_of_file(to_dentry, to_dir) : 0;
+	class = to ? class_of_file(to_dentry, to_dir, service) : 0;
 	if (!class)
-		class = class_of_file(dentry, dir);
+		class = class_of_file(dentry, dir, service);
 	if (!class && to)
 		class = class_of_folder(to_dir);
 	if (!class)
@@ -995,7 +1092,19 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 		if (!class)
 			kind = FACT_WRITE;
 	} else {
-		service = service_of(&author);
+		if (op == DOOR_RENAMED && (!class || class == DOOR_CONFIG)) {
+			__u32 below = class_above(dentry);
+
+			if (!below && to)
+				below = class_above(to_dentry);
+			if (below)
+				class = below;
+		}
+		if (!class && is_restricted_service(&author, service)) {
+			class = to ? class_of_tree(to_dentry, service) : 0;
+			if (!class)
+				class = class_of_tree(dentry, service);
+		}
 		// A file made with the setuid bit from the start, on the host.
 		if (!class && (op != DOOR_MODE || (service && (service->flags & SERVICE_CONTAINER))))
 			return 0;
@@ -1060,10 +1169,54 @@ int BPF_PROG(on_symlink, const struct path *dir, struct dentry *dentry, const ch
 	return ret ? ret : change_name(DOOR_CREATED, dir, dentry, NULL, NULL);
 }
 
+// A second name for a door is a way to change it from elsewhere.
+static __always_inline int link_door(struct dentry *old_dentry, const struct path *new_dir,
+				     struct dentry *new_dentry)
+{
+	struct author author;
+	struct service *service;
+	struct fact *fact;
+	struct inode *inode;
+	__u32 class, outcome, rule;
+
+	current_author(&author);
+	service = service_of(&author);
+	if (!is_restricted_service(&author, service))
+		return 0;
+	class = door_class(old_dentry, BPF_CORE_READ(old_dentry, d_parent, d_inode), service);
+	if (!class)
+		class = class_of_tree(old_dentry, service);
+	if (!class)
+		return 0;
+	outcome = decide_door(&author, service, class, &rule);
+	if (outcome != OUTCOME_REFUSED && outcome != OUTCOME_WOULD_REFUSE)
+		return 0;
+	inode = BPF_CORE_READ(old_dentry, d_inode);
+	if (worth_reporting(&author, FACT_DOOR, DOOR_LINKED, mix(key_of(inode).inode, key_of(inode).device))) {
+		fact = start_fact(&author, FACT_DOOR);
+		if (fact) {
+			fact->rule = rule;
+			fact->outcome = outcome;
+			fact->class = class;
+			fact->detail = DOOR_LINKED;
+			fact->inode = key_of(BPF_CORE_READ(new_dir, dentry, d_inode));
+			bpf_path_d_path((struct path *)new_dir, fact->path, sizeof(fact->path));
+			bpf_probe_read_kernel_str(fact->name, sizeof(fact->name),
+						  BPF_CORE_READ(new_dentry, d_name.name));
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
 SEC("lsm/path_link")
 int BPF_PROG(on_link, struct dentry *old_dentry, const struct path *new_dir,
 	     struct dentry *new_dentry, int ret)
 {
+	if (ret)
+		return ret;
+	ret = link_door(old_dentry, new_dir, new_dentry);
 	return ret ? ret : change_name(DOOR_LINKED, new_dir, new_dentry, NULL, NULL);
 }
 
@@ -1099,7 +1252,10 @@ static __always_inline int change_file(__u32 op, const struct path *path, bool g
 	current_author(&author);
 	if (author.flags & AUTHOR_VIGIL)
 		return 0;
-	class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode));
+	service = service_of(&author);
+	class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode), service);
+	if (!class && is_restricted_service(&author, service))
+		class = class_of_tree(dentry, service);
 
 	if (is_restricted_stranger(&author)) {
 		if (in_temporary(dentry) && !gives_power)
@@ -1111,7 +1267,6 @@ static __always_inline int change_file(__u32 op, const struct path *path, bool g
 	} else {
 		if (!class && !gives_power)
 			return 0;
-		service = service_of(&author);
 		// Images are built out of setuid files; inside a container they
 		// give nothing on the host.
 		if (!class && service && (service->flags & SERVICE_CONTAINER))
@@ -1252,11 +1407,14 @@ int BPF_PROG(on_open, struct file *file, int ret)
 
 	inode = file->f_inode;
 	mode = BPF_CORE_READ(inode, i_mode);
+	service = service_of(&author);
 	class = 0;
 	if (writes) {
 		struct dentry *dentry = BPF_CORE_READ(file, f_path.dentry);
 
-		class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode));
+		class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode), service);
+		if (!class && (mode & S_IFMT) == S_IFREG && is_restricted_service(&author, service))
+			class = class_of_tree(dentry, service);
 	}
 
 	if (author.kind == AUTHOR_STRANGER) {
@@ -1265,7 +1423,6 @@ int BPF_PROG(on_open, struct file *file, int ret)
 		return open_as_stranger(file, &author, mode, writes, class);
 	}
 
-	service = service_of(&author);
 	if (is_restricted_service(&author, service)) {
 		__u64 magic = BPF_CORE_READ(inode, i_sb, s_magic);
 		__u32 power = 0;
@@ -1273,9 +1430,11 @@ int BPF_PROG(on_open, struct file *file, int ret)
 		if ((mode & S_IFMT) == S_IFBLK)
 			power = POWER_RAW_DISK;
 		else if (magic == CGROUP2_MAGIC &&
-			 !(service && (service->flags & SERVICE_RUNTIME)))
+			 !(service && (service->flags & (SERVICE_RUNTIME | SERVICE_MANAGER))))
 			power = POWER_GROUPS;
-		else if (magic == SYSFS_MAGIC ||
+		else if (magic == SYSFS_MAGIC || magic == BINFMTFS_MAGIC || magic == DEBUGFS_MAGIC ||
+			 magic == TRACEFS_MAGIC || magic == SECURITYFS_MAGIC ||
+			 magic == CONFIGFS_MAGIC || magic == EFIVARFS_MAGIC ||
 			 (magic == PROC_MAGIC && in_proc_sys(BPF_CORE_READ(file, f_path.dentry))))
 			power = POWER_SETTINGS;
 		if (power && service && !(service->powers & (1ULL << power))) {
@@ -1316,6 +1475,7 @@ int BPF_PROG(on_capable, const struct cred *cred, struct user_namespace *ns, int
 		service = NULL;
 	} else {
 		switch (cap) {
+		case CAP_SETFCAP:
 		case CAP_SYS_MODULE:
 		case CAP_SYS_RAWIO:
 		case CAP_SYS_PTRACE:
@@ -1380,6 +1540,73 @@ int BPF_PROG(on_namespace, const struct cred *cred, int ret)
 		}
 	}
 	return answer(outcome);
+}
+
+static const char executor[] = "/usr/lib/systemd/systemd-executor";
+
+// Powers that no capability check tells apart from harmless ones.
+static __always_inline int use_power(__u32 power)
+{
+	struct task_struct *task = bpf_get_current_task_btf();
+	struct task_state *state = bpf_task_storage_get(&tasks, task, 0, 0);
+	struct author author;
+	struct service *service;
+	struct fact *fact;
+	__u32 outcome;
+
+	current_author(&author);
+	service = service_of(&author);
+	if (!service || !is_restricted_service(&author, service) ||
+	    (service->powers & (1ULL << power)))
+		return 0;
+	// What a container mounts is its own business, and systemd arranges the
+	// view of a unit from inside the unit.
+	if (power == POWER_MOUNT) {
+		if (service->flags & SERVICE_CONTAINER)
+			return 0;
+		if (state && !bpf_strncmp(state->program, sizeof(executor), executor))
+			return 0;
+	}
+	outcome = decide_habit(RULE_POWER, service, false);
+	if (!outcome)
+		return 0;
+	if (worth_reporting(&author, FACT_POWER, power, 0)) {
+		fact = start_fact(&author, FACT_POWER);
+		if (fact) {
+			fact->rule = RULE_POWER;
+			fact->outcome = outcome;
+			fact->detail = power;
+			fact->service = service->id;
+			fact->steps = trace_steps(fact->chain);
+			bpf_ringbuf_submit(fact, 0);
+		}
+	}
+	return answer(outcome);
+}
+
+SEC("lsm/sb_mount")
+int BPF_PROG(on_mount, const char *device, const struct path *path, const char *type,
+	     unsigned long flags, void *data, int ret)
+{
+	return ret ? ret : use_power(POWER_MOUNT);
+}
+
+SEC("lsm/move_mount")
+int BPF_PROG(on_move_mount, const struct path *from, const struct path *to, int ret)
+{
+	return ret ? ret : use_power(POWER_MOUNT);
+}
+
+// Putting characters into a terminal as if they had been typed there.
+#define TIOCSTI 0x5412
+#define TIOCLINUX 0x541c
+
+SEC("lsm/file_ioctl")
+int BPF_PROG(on_ioctl, struct file *file, unsigned int command, unsigned long arg, int ret)
+{
+	if (ret || (command != TIOCSTI && command != TIOCLINUX))
+		return ret;
+	return use_power(POWER_TYPE);
 }
 
 // One process acting on another.
@@ -1474,6 +1701,14 @@ int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct soc
 		if (known)
 			class = *known;
 	}
+	if (!class) {
+		made = bpf_sk_storage_get(&connections, other, 0, 0);
+		if (made)
+			class = made->class;
+	}
+	// systemd does whatever root asks for over the bus.
+	if (class == SOCKET_BUS && !(__u32)bpf_get_current_uid_gid())
+		class = SOCKET_SYSTEMD;
 	current_author(&author);
 
 	if (class == SOCKET_DOCKER || class == SOCKET_CONTAINERD) {
@@ -1718,12 +1953,14 @@ int BPF_PROG(on_listen, struct socket *sock, int backlog, int ret)
 		return ret;
 	family = BPF_CORE_READ(sk, __sk_common.skc_family);
 	current_author(&author);
-	if (family == AF_UNIX && author.kind == AUTHOR_STRANGER) {
+	if (family == AF_UNIX && (author.kind == AUTHOR_STRANGER || author.kind == AUTHOR_OWNER)) {
 		struct connection *made = bpf_sk_storage_get(&connections, sk, 0,
 							     BPF_LOCAL_STORAGE_GET_F_CREATE);
 
-		if (made)
+		if (made) {
 			made->made_by = author.origin;
+			made->class = author.kind == AUTHOR_OWNER ? SOCKET_LOGIN : 0;
+		}
 		return 0;
 	}
 	if (family != AF_INET && family != AF_INET6)

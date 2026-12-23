@@ -2,8 +2,11 @@ package sensor
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/fact"
@@ -98,6 +101,9 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 	name := s.habitName(f.Author)
 	f.Author.Name = name
 	news := s.state.Ledger.Observe(f, s.Now(), !s.isArmed(ruleOf(h.Kind)))
+	if h.Kind == habit.Program {
+		s.noteProgram(name, k)
+	}
 	// On the first day whatever a service needs is what it has always
 	// needed. The owner sees the list before arming.
 	if news == habit.NowWaiting && s.isFirstDay() && !habit.Suspicious(f) {
@@ -127,6 +133,37 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 	s.try("teach the kernel a habit", s.pushServices())
 	return news
 }
+
+// maxUnusual bounds the programs from unusual places that are guarded.
+const maxUnusual = 500
+
+// noteProgram remembers a program that a service on the host itself runs from
+// a place that is not guarded as a whole. Another service that could change
+// it could act in this one's name.
+func (s *Sensor) noteProgram(name string, k kernel.Fact) {
+	if k.Author.Flags&kernel.AuthorFixed == 0 {
+		group := groups.Gone(k.GroupName)
+		if r := s.running[k.Author.Origin]; r != nil {
+			group = r.group
+		}
+		if group.Kind != groups.Unit && group.Kind != groups.UserUnit {
+			return
+		}
+	}
+	if !path.IsAbs(k.Path) || strings.HasPrefix(k.Path, "/usr/") || strings.HasPrefix(k.Path, "/memfd:") || slices.Contains(s.state.Runs[k.Path], name) {
+		return
+	}
+	if len(s.state.Runs) >= maxUnusual && s.state.Runs[k.Path] == nil {
+		return
+	}
+	s.state.Runs[k.Path] = append(s.state.Runs[k.Path], name)
+	s.dirty = true
+	s.try("guard a program", errors.Join(s.findDoors(context.Background(), unseen.author, nil), s.pushDoors()))
+}
+
+// unusualPrograms are the programs that services run from places that are not
+// guarded as a whole.
+func (s *Sensor) unusualPrograms() []string { return slices.Sorted(maps.Keys(s.state.Runs)) }
 
 // recordHabit writes down what a service learned, or what waits for the
 // owner's word, so that the owner can read the list anywhere.

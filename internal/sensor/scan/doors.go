@@ -77,6 +77,8 @@ var fixedDoors = []Door{
 	{Path: "/etc/subgid", Class: fact.Accounts},
 
 	{Path: "/etc/sudoers", Class: fact.Sudo},
+	{Path: "/etc/sudo.conf", Class: fact.Sudo},
+	{Path: "/etc/dbus-1", Class: fact.Sudo, Tree: true},
 	{Path: "/etc/sudoers.d", Class: fact.Sudo, Folder: true},
 	{Path: "/etc/doas.conf", Class: fact.Sudo},
 	{Path: "/etc/polkit-1", Class: fact.Sudo, Tree: true},
@@ -89,6 +91,8 @@ var fixedDoors = []Door{
 	{Path: "/etc/login.defs", Class: fact.LoginRule},
 	{Path: "/etc/shells", Class: fact.LoginRule},
 	{Path: "/etc/securetty", Class: fact.LoginRule},
+	{Path: "/etc/hosts.allow", Class: fact.LoginRule},
+	{Path: "/etc/hosts.deny", Class: fact.LoginRule},
 
 	{Path: "/etc/systemd", Class: fact.Units, Tree: true},
 	{Path: "/usr/lib/systemd/system", Class: fact.Units, Tree: true},
@@ -100,6 +104,15 @@ var fixedDoors = []Door{
 	{Path: "/usr/local/lib/systemd", Class: fact.Units, Tree: true},
 	{Path: "/etc/init.d", Class: fact.Units, Folder: true},
 	{Path: "/etc/rc.local", Class: fact.Units},
+	// What the system's own jobs run or are told by.
+	{Path: "/etc/default", Class: fact.Units, Tree: true},
+	{Path: "/etc/tmpfiles.d", Class: fact.Units, Folder: true},
+	{Path: "/etc/sysusers.d", Class: fact.Units, Folder: true},
+	{Path: "/etc/network", Class: fact.Units, Tree: true},
+	{Path: "/etc/networkd-dispatcher", Class: fact.Units, Tree: true},
+	{Path: "/etc/NetworkManager", Class: fact.Units, Tree: true},
+	{Path: "/etc/dhcp", Class: fact.Units, Tree: true},
+	{Path: "/etc/cloud", Class: fact.Units, Tree: true},
 
 	{Path: "/etc/crontab", Class: fact.Jobs},
 	{Path: "/etc/anacrontab", Class: fact.Jobs},
@@ -110,28 +123,46 @@ var fixedDoors = []Door{
 	{Path: "/etc/cron.monthly", Class: fact.Jobs, Folder: true},
 	{Path: "/etc/cron.yearly", Class: fact.Jobs, Folder: true},
 	{Path: "/var/spool/cron", Class: fact.Jobs, Tree: true},
+	{Path: "/etc/logrotate.conf", Class: fact.Jobs},
+	{Path: "/etc/logrotate.d", Class: fact.Jobs, Folder: true},
+	{Path: "/etc/letsencrypt/renewal-hooks", Class: fact.Jobs, Tree: true},
+	{Path: "/etc/ca-certificates/update.d", Class: fact.Jobs, Folder: true},
 
 	{Path: "/etc/ld.so.preload", Class: fact.Libraries},
 	{Path: "/etc/ld.so.conf", Class: fact.Libraries},
 	{Path: "/etc/ld.so.conf.d", Class: fact.Libraries, Folder: true},
+	{Path: "/etc/ssl/openssl.cnf", Class: fact.Libraries},
+	{Path: "/etc/perl", Class: fact.Libraries, Tree: true},
+	{Path: "/etc/python3*", Class: fact.Libraries, Tree: true},
 
 	{Path: "/etc/profile", Class: fact.Startup},
 	{Path: "/etc/profile.d", Class: fact.Startup, Folder: true},
 	{Path: "/etc/bash.bashrc", Class: fact.Startup},
 	{Path: "/etc/environment", Class: fact.Startup},
+	{Path: "/etc/environment.d", Class: fact.Startup, Folder: true},
+	{Path: "/etc/bash_completion.d", Class: fact.Startup, Folder: true},
+	{Path: "/etc/gitconfig", Class: fact.Startup},
+	{Path: "/etc/vim", Class: fact.Startup, Tree: true},
+	{Path: "/etc/screenrc", Class: fact.Startup},
+	{Path: "/etc/tmux.conf", Class: fact.Startup},
 	{Path: "/etc/zsh", Class: fact.Startup, Folder: true},
 	{Path: "/etc/skel", Class: fact.Startup, Tree: true},
 	{Path: "/etc/update-motd.d", Class: fact.Startup, Folder: true},
 
 	{Path: "/etc/apt", Class: fact.Sources, Tree: true},
 	{Path: "/usr/share/keyrings", Class: fact.Sources, Folder: true},
+	{Path: "/etc/dpkg", Class: fact.Sources, Tree: true},
+	{Path: "/etc/needrestart", Class: fact.Sources, Tree: true},
 
 	{Path: "/etc/modprobe.d", Class: fact.Boot, Folder: true},
 	{Path: "/etc/modules", Class: fact.Boot},
 	{Path: "/etc/modules-load.d", Class: fact.Boot, Folder: true},
 	{Path: "/etc/sysctl.conf", Class: fact.Boot},
 	{Path: "/etc/sysctl.d", Class: fact.Boot, Folder: true},
-	{Path: "/etc/udev/rules.d", Class: fact.Boot, Folder: true},
+	{Path: "/etc/udev", Class: fact.Boot, Tree: true},
+	{Path: "/etc/binfmt.d", Class: fact.Boot, Folder: true},
+	{Path: "/etc/apparmor.d", Class: fact.Boot, Tree: true},
+	{Path: "/etc/crypttab", Class: fact.Boot},
 	{Path: "/etc/initramfs-tools", Class: fact.Boot, Tree: true},
 	{Path: "/etc/kernel", Class: fact.Boot, Tree: true},
 	{Path: "/etc/default/grub", Class: fact.Boot},
@@ -145,7 +176,9 @@ var fixedDoors = []Door{
 	{Path: "/etc/iptables", Class: fact.Firewall, Folder: true},
 	{Path: "/etc/fail2ban", Class: fact.Firewall, Tree: true},
 	{Path: "/etc/docker", Class: fact.Boot, Folder: true},
+	{Path: "/etc/containerd", Class: fact.Boot, Folder: true},
 
+	{Path: "/etc/alternatives", Class: fact.Programs, Folder: true},
 	{Path: "/usr/local/bin", Class: fact.Programs, Folder: true, Bulk: true},
 	{Path: "/usr/local/sbin", Class: fact.Programs, Folder: true, Bulk: true},
 	{Path: "/usr/bin", Class: fact.Programs, Folder: true, Bulk: true},
@@ -168,6 +201,52 @@ var fixedDoors = []Door{
 	{Path: "/etc", Class: fact.Config, Tree: true},
 }
 
+// Tree is a folder in which no service has any business, however deep. What
+// the system and the owner change in it is not recorded one by one: there is
+// too much of it, and Prove accounts for it.
+type Tree struct {
+	Path  string
+	Class fact.DoorClass
+	// Hidden limits it to entries of the folder whose names begin with a dot.
+	Hidden bool
+	// HostOnly leaves containers out: what they write is kept there in their
+	// name.
+	HostOnly bool
+}
+
+// fixedTrees hold what trusted programs run, load or act on.
+var fixedTrees = []Tree{
+	{Path: "/usr", Class: fact.Programs},
+	{Path: "/var/lib/dpkg", Class: fact.Sources},
+	{Path: "/run/systemd", Class: fact.Units},
+	{Path: "/run/udev", Class: fact.Boot},
+	{Path: "/var/lib/cloud", Class: fact.Units},
+	{Path: "/sys/fs/bpf/vigil", Class: fact.Self},
+	{Path: "/var/lib/docker", Class: fact.Deploys, HostOnly: true},
+	{Path: "/var/lib/containerd", Class: fact.Deploys, HostOnly: true},
+	// Without a class: data that others may work on.
+	{Path: "/var/lib/docker/volumes"},
+}
+
+// Trees returns the guarded folders, with the home of everyone who logs in.
+func (h Host) Trees() ([]Tree, error) {
+	accounts, err := h.Accounts()
+	if err != nil {
+		return nil, err
+	}
+	trees := slices.Clone(fixedTrees)
+	for _, account := range accounts {
+		if account.CanLogIn() && isHome(account.Home) {
+			trees = append(trees, Tree{Path: account.Home, Class: fact.Home, Hidden: true})
+		}
+	}
+	return trees, nil
+}
+
+func isHome(folder string) bool {
+	return path.IsAbs(folder) && !slices.Contains([]string{"/", "/nonexistent", "/dev", "/proc", "/sys", "/usr", "/var", "/run", "/tmp"}, folder)
+}
+
 // homeDoors are doors in every account's home folder.
 var homeDoors = []Door{
 	{Path: ".ssh", Class: fact.Keys},
@@ -184,6 +263,13 @@ var homeDoors = []Door{
 	{Path: ".zprofile", Class: fact.Startup},
 	{Path: ".zshrc", Class: fact.Startup},
 	{Path: ".zlogin", Class: fact.Startup},
+	{Path: ".gitconfig", Class: fact.Startup},
+	{Path: ".vimrc", Class: fact.Startup},
+	{Path: ".tmux.conf", Class: fact.Startup},
+	{Path: ".screenrc", Class: fact.Startup},
+	{Path: ".docker/cli-plugins", Class: fact.Startup, Folder: true},
+	{Path: ".local/bin", Class: fact.Programs, Folder: true, Bulk: true},
+	{Path: "bin", Class: fact.Programs, Folder: true, Bulk: true},
 	{Path: ".config/fish/config.fish", Class: fact.Startup},
 	{Path: ".config/systemd", Class: fact.Units, Tree: true},
 	{Path: ".local/share/systemd", Class: fact.Units, Tree: true},
@@ -257,8 +343,8 @@ func (h Host) Accounts() ([]Account, error) {
 
 // Doors returns the host's doors, the most telling class first for a path
 // that belongs to several. deploys are the folders containers are started
-// from.
-func (h Host) Doors(ctx context.Context, deploys []string) ([]Door, error) {
+// from, and programs those that services run from unusual places.
+func (h Host) Doors(ctx context.Context, deploys, programs []string) ([]Door, error) {
 	accounts, err := h.Accounts()
 	if err != nil {
 		return nil, err
@@ -281,7 +367,7 @@ func (h Host) Doors(ctx context.Context, deploys []string) ([]Door, error) {
 		patterns = []string{".ssh/authorized_keys", ".ssh/authorized_keys2"}
 	}
 	for _, account := range accounts {
-		if !path.IsAbs(account.Home) || slices.Contains([]string{"/", "/nonexistent", "/dev", "/proc", "/sys"}, account.Home) {
+		if !isHome(account.Home) {
 			continue
 		}
 		for _, pattern := range patterns {
@@ -307,10 +393,31 @@ func (h Host) Doors(ctx context.Context, deploys []string) ([]Door, error) {
 	for _, folder := range deploys {
 		add(Door{Path: folder, Class: fact.Deploys, Folder: true})
 	}
+	for _, name := range programs {
+		add(Door{Path: name, Class: fact.Programs})
+	}
 	for _, d := range fixedDoors {
-		add(d)
+		for _, name := range h.expand(d.Path) {
+			d.Path = name
+			add(d)
+		}
 	}
 	return doors, nil
+}
+
+// expand returns what a path with a star in it stands for on this host.
+func (h Host) expand(name string) []string {
+	if !strings.Contains(name, "*") {
+		return []string{name}
+	}
+	found, err := filepath.Glob(h.at(name))
+	if err != nil {
+		return nil
+	}
+	for i, full := range found {
+		found[i] = "/" + strings.TrimPrefix(strings.TrimPrefix(full, h.Root), "/")
+	}
+	return found
 }
 
 func expandKeyFile(pattern string, account Account) string {

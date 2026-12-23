@@ -115,6 +115,8 @@ enum service_flags {
 };
 
 // Powers beyond the capability numbers, kept in the same bit set.
+#define POWER_TYPE 59
+#define POWER_MOUNT 60
 #define POWER_SETTINGS 61
 #define POWER_RAW_DISK 62
 #define POWER_GROUPS 63
@@ -127,7 +129,21 @@ enum socket_class {
 	SOCKET_VIGIL = 5,
 	// Harmless to reach: name service, logging.
 	SOCKET_PUBLIC = 6,
+	// Of a program the owner runs in a session: a terminal multiplexer, an
+	// agent that holds keys.
+	SOCKET_LOGIN = 7,
 };
+
+// A door's value holds its class, and above it the number of the only service
+// that runs the program behind it. That one may change it: it gains nothing.
+#define DOOR_CLASS_BITS 8
+#define DOOR_CLASS_MASK 0xff
+
+// A tree's value holds a class, or nothing for a part of one that is free.
+// Only hidden entries may count, and containers may be left alone: their files
+// are kept on the host, and so are written there in their name.
+#define TREE_HIDDEN (1U << 8)
+#define TREE_HOST_ONLY (1U << 9)
 
 struct author {
 	__u32 kind;

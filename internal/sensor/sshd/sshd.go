@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,6 +81,8 @@ func Methods(auth string) (method, fingerprint string) {
 type entry struct {
 	Message json.RawMessage `json:"MESSAGE"`
 	Time    string          `json:"__REALTIME_TIMESTAMP"`
+	PID     string          `json:"_PID"`
+	Session string          `json:"_AUDIT_SESSION"`
 }
 
 // text returns the message. The journal writes one with odd bytes as a list
@@ -159,6 +162,53 @@ func LoginOf(ctx context.Context, run func(context.Context, string, ...string) (
 	}
 	return found, ok
 }
+
+// Past is a login found in the log afterwards.
+type Past struct {
+	Login fact.Login
+	PID   int
+	At    time.Time
+	// Session is the number of the session it got, or empty.
+	Session string
+}
+
+// Since returns the logins that were let in after a time.
+func Since(ctx context.Context, run func(context.Context, string, ...string) ([]byte, error), since time.Time) ([]Past, error) {
+	args := []string{"--output=json", "--output-fields=MESSAGE,_PID,_AUDIT_SESSION", "--quiet", "--since=@" + strconv.FormatInt(since.Unix(), 10)}
+	for _, name := range identifiers {
+		args = append(args, "--identifier="+name)
+	}
+	output, err := run(ctx, "/usr/bin/journalctl", args...)
+	if err != nil {
+		return nil, fmt.Errorf("read what the SSH server said: %w", err)
+	}
+	var found []Past
+	byPID := map[string]int{}
+	for line := range strings.Lines(string(output)) {
+		var e entry
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue
+		}
+		if login, ok := Accepted(e.text()); ok {
+			pid, errPID := strconv.Atoi(e.PID)
+			micros, errTime := strconv.ParseInt(e.Time, 10, 64)
+			if errPID != nil || errTime != nil {
+				continue
+			}
+			byPID[e.PID] = len(found)
+			found = append(found, Past{Login: login, PID: pid, At: time.UnixMicro(micros)})
+			continue
+		}
+		// The session gets its number a moment after the login was let in.
+		if i, ok := byPID[e.PID]; ok && found[i].Session == "" && e.Session != "" && e.Session != noSession {
+			found[i].Session = e.Session
+		}
+	}
+	return found, nil
+}
+
+// noSession is what the kernel says of a process that belongs to none.
+const noSession = "4294967295"
 
 // Attempts counts failed logins by address over the last day.
 type Attempts struct {

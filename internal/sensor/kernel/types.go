@@ -95,6 +95,18 @@ const (
 // other classes are the sensor's to number, up to 31.
 const DoorConfig uint32 = 1
 
+const (
+	doorClassBits = 8
+	// TreeHidden is added to a tree's class when only hidden entries count.
+	TreeHidden uint32 = 1 << 8
+	// TreeHostOnly leaves containers alone.
+	TreeHostOnly uint32 = 1 << 9
+)
+
+// OnlyRunBy adds the number of the only service that runs the program behind
+// a door to the door's class. That service may change it.
+func OnlyRunBy(class, service uint32) uint32 { return class | service<<doorClassBits }
+
 // Why a program start was reported.
 const (
 	ProgramNew       uint32 = 1 << 0
@@ -123,6 +135,8 @@ const (
 
 // Powers beyond the kernel's capability numbers.
 const (
+	PowerType     uint32 = 59
+	PowerMount    uint32 = 60
 	PowerSettings uint32 = 61
 	PowerRawDisk  uint32 = 62
 	PowerGroups   uint32 = 63
@@ -136,6 +150,7 @@ const (
 	SocketBus        uint32 = 4
 	SocketVigil      uint32 = 5
 	SocketPublic     uint32 = 6
+	SocketLogin      uint32 = 7
 )
 
 const (

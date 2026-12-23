@@ -430,7 +430,7 @@ func makeReport(ctx context.Context, host scan.Host) (Report, error) {
 
 // keysOn lists the keys that open an account.
 func keysOn(ctx context.Context, host scan.Host) ([]SetupKey, error) {
-	doors, err := host.Doors(ctx, nil)
+	doors, err := host.Doors(ctx, nil, nil)
 	if err != nil {
 		return nil, err
 	}

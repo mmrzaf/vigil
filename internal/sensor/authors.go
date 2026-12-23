@@ -56,6 +56,13 @@ func matches(patterns []string, name string) bool {
 
 // refreshGroups brings the known control groups up to date.
 func (s *Sensor) refreshGroups(ctx context.Context) error {
+	managers := s.countManagers()
+	defer func() {
+		if s.countManagers() != managers {
+			// The systemd of an account came with sockets of its own.
+			delete(s.due, "sockets")
+		}
+	}()
 	found, err := groups.Walk(s.GroupsFolder)
 	if err != nil {
 		return err
@@ -120,6 +127,16 @@ func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 	case groups.Folder:
 	}
 	return r
+}
+
+func (s *Sensor) countManagers() int {
+	count := 0
+	for _, r := range s.running {
+		if r.flags&kernel.ServiceManager != 0 {
+			count++
+		}
+	}
+	return count
 }
 
 // accountName returns the name of an account by its number.
@@ -263,8 +280,10 @@ type given struct {
 }
 
 var sshServer = given{
-	programs:  []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
-	reach:     []fact.SocketClass{fact.VigilSock},
+	programs: []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth", "/usr/bin/vigil"},
+	// It asks for a session over the bus. That a login could not be labelled
+	// must not keep it from getting one.
+	reach:     []fact.SocketClass{fact.VigilSock, fact.Bus, fact.Systemd},
 	onNetwork: true,
 }
 
@@ -277,7 +296,7 @@ var builtIn = map[string]given{
 	userManager: {
 		programs: []string{"/usr/lib/systemd/systemd", "/usr/bin/systemctl"},
 		folders:  []string{"/usr/lib/systemd/user-generators", "/usr/lib/systemd/user-environment-generators"},
-		reach:    []fact.SocketClass{fact.Bus},
+		reach:    []fact.SocketClass{fact.Bus, fact.Systemd},
 		// It asks the kernel whether it could filter a unit's traffic.
 		powers: []string{"bpf", "perfmon"},
 	},
@@ -387,7 +406,7 @@ func (s *Sensor) authorOf(ctx context.Context, a kernel.Author, group string) fa
 		// It may have started a moment ago.
 		s.try("look at the control groups", s.refreshGroups(ctx))
 		if r = s.running[a.Origin]; r == nil {
-			r = s.identify(ctx, groups.Classify("/system.slice/"+group))
+			r = s.identify(ctx, groups.Gone(group))
 		}
 	}
 	switch {
@@ -396,6 +415,9 @@ func (s *Sensor) authorOf(ctx context.Context, a kernel.Author, group string) fa
 	case r.flags&kernel.ServiceTrusted != 0:
 		return fact.Author{Kind: fact.System, Name: r.name, Origin: originName(a.Origin)}
 	case r.group.Kind == groups.Session:
+		if author, ok := s.missed[r.group.Name]; ok {
+			return author
+		}
 		return fact.Author{Kind: fact.Stranger, Origin: originName(a.Origin)}
 	}
 	return fact.Author{Kind: fact.Service, Name: r.name, Origin: originName(a.Origin)}
@@ -408,6 +430,7 @@ var doorNumbers = map[fact.DoorClass]uint32{
 	fact.Config: kernel.DoorConfig, fact.Keys: 2, fact.Accounts: 3, fact.Sudo: 4, fact.LoginRule: 5, fact.Units: 6,
 	fact.Jobs: 7, fact.Programs: 8, fact.Libraries: 9, fact.Startup: 10, fact.Deploys: 11, fact.Boot: 12,
 	fact.Firewall: 13, fact.Setuid: 14, fact.Self: 15, fact.Sources: 16,
+	fact.Home: 17,
 }
 
 func doorClass(number uint32) fact.DoorClass {
@@ -421,7 +444,7 @@ func doorClass(number uint32) fact.DoorClass {
 
 var socketNumbers = map[fact.SocketClass]uint32{
 	fact.Docker: kernel.SocketDocker, fact.Containerd: kernel.SocketContainerd, fact.Systemd: kernel.SocketSystemd,
-	fact.Bus: kernel.SocketBus, fact.VigilSock: kernel.SocketVigil,
+	fact.Bus: kernel.SocketBus, fact.VigilSock: kernel.SocketVigil, fact.LoginSock: kernel.SocketLogin,
 }
 
 func socketClass(number uint32) fact.SocketClass {
@@ -443,7 +466,7 @@ var powers = []string{
 }
 
 var otherPowers = map[uint32]string{
-	kernel.PowerRawDisk: "raw-disk", kernel.PowerSettings: "kernel-settings", kernel.PowerGroups: "control-groups",
+	kernel.PowerType: "terminal-input", kernel.PowerMount: "mount", kernel.PowerRawDisk: "raw-disk", kernel.PowerSettings: "kernel-settings", kernel.PowerGroups: "control-groups",
 }
 
 func powerName(number uint32) string {
@@ -538,9 +561,52 @@ func (s *Sensor) pushSockets() error {
 	for _, name := range publicSockets {
 		add(name, kernel.SocketPublic)
 	}
+	// The systemd of an account runs what it is asked to, under a label that
+	// is new.
+	for _, pattern := range []string{"/run/user/*/systemd/private", "/run/user/*/bus"} {
+		managers, err := filepath.Glob(filepath.Join(s.Host.Root, pattern))
+		if err != nil {
+			return fmt.Errorf("find the accounts' own systemd: %w", err)
+		}
+		for _, name := range managers {
+			add("/"+strings.TrimPrefix(strings.TrimPrefix(name, s.Host.Root), "/"), kernel.SocketSystemd)
+		}
+	}
 	add(LoginSocket, kernel.SocketVigil)
 	add(AnswerSocket, kernel.SocketVigil)
+	// The kernel notices those the owner opens from now on. These were there
+	// before it looked.
+	listeners, err := s.Host.LocalListeners()
+	if err != nil {
+		return err
+	}
+	for _, l := range listeners {
+		if author, err := s.Kernel.AuthorOf(l.PID); err == nil && author.Kind == kernel.AuthorOwner {
+			add(l.Path, kernel.SocketLogin)
+		}
+	}
 	return s.Kernel.SetSockets(found)
+}
+
+// pushTrees tells the kernel the folders that no service has business in.
+func (s *Sensor) pushTrees() error {
+	found := map[kernel.InodeKey]uint32{}
+	trees, err := s.Host.Trees()
+	if err != nil {
+		return err
+	}
+	for _, tree := range trees {
+		if key, ok := s.inodeOf(tree.Path); ok {
+			found[key] = doorNumbers[tree.Class]
+			if tree.Hidden {
+				found[key] |= kernel.TreeHidden
+			}
+			if tree.HostOnly {
+				found[key] |= kernel.TreeHostOnly
+			}
+		}
+	}
+	return s.Kernel.SetTrees(found)
 }
 
 // temporaryFolders are where a stranger may leave things.

@@ -269,6 +269,9 @@ type fakeKernel struct {
 	dropped  uint64
 	skipped  map[uint64]uint64
 	beats    int
+	trees    map[kernel.InodeKey]uint32
+	above    map[kernel.InodeKey]uint32
+	unpinned bool
 }
 
 func newFakeKernel() *fakeKernel {
@@ -313,9 +316,17 @@ func (k *fakeKernel) SetTemporary(map[kernel.InodeKey]uint32) error   { return n
 func (k *fakeKernel) SetShells([]string) error                        { return nil }
 func (k *fakeKernel) SetRule(r kernel.Rule, m kernel.Mode) error      { k.rules[r] = m; return nil }
 func (k *fakeKernel) Beat() error                                     { k.beats++; return nil }
-func (k *fakeKernel) Dropped() (uint64, error)                        { return k.dropped, nil }
-func (k *fakeKernel) Skipped() (map[uint64]uint64, error)             { return k.skipped, nil }
-func (k *fakeKernel) Askers() ([]kernel.Asker, error)                 { return k.askers, nil }
+func (k *fakeKernel) LetGo() error                                    { k.beats = 0; return nil }
+func (k *fakeKernel) Keep() (bool, error) {
+	removed := k.unpinned
+	k.unpinned = false
+	return removed, nil
+}
+func (k *fakeKernel) SetAbove(a map[kernel.InodeKey]uint32) error { k.above = a; return nil }
+func (k *fakeKernel) SetTrees(t map[kernel.InodeKey]uint32) error { k.trees = t; return nil }
+func (k *fakeKernel) Dropped() (uint64, error)                    { return k.dropped, nil }
+func (k *fakeKernel) Skipped() (map[uint64]uint64, error)         { return k.skipped, nil }
+func (k *fakeKernel) Askers() ([]kernel.Asker, error)             { return k.askers, nil }
 
 type fakeDocker struct{ containers map[string]docker.Container }
 

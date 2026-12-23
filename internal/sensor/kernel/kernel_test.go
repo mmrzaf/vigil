@@ -86,9 +86,9 @@ func TestConstantsMatchTheHeader(t *testing.T) {
 		"SERVICE_TRUSTED":    ServiceTrusted, "SERVICE_CONTAINER": ServiceContainer, "SERVICE_SETTLING": ServiceSettling,
 		"SERVICE_GOES_OUT": ServiceGoesOut, "SERVICE_RUNTIME": ServiceRuntime, "SERVICE_CONSOLE": ServiceConsole, "SERVICE_MANAGER": ServiceManager,
 		"HABIT_STARTUP": HabitStartup, "HABIT_VIA_RUNTIME": HabitViaRuntime,
-		"POWER_SETTINGS": PowerSettings, "POWER_RAW_DISK": PowerRawDisk, "POWER_GROUPS": PowerGroups,
+		"POWER_TYPE": PowerType, "POWER_MOUNT": PowerMount, "POWER_SETTINGS": PowerSettings, "POWER_RAW_DISK": PowerRawDisk, "POWER_GROUPS": PowerGroups,
 		"SOCKET_DOCKER": SocketDocker, "SOCKET_CONTAINERD": SocketContainerd, "SOCKET_SYSTEMD": SocketSystemd,
-		"SOCKET_BUS": SocketBus, "SOCKET_VIGIL": SocketVigil, "SOCKET_PUBLIC": SocketPublic,
+		"SOCKET_BUS": SocketBus, "SOCKET_VIGIL": SocketVigil, "SOCKET_PUBLIC": SocketPublic, "SOCKET_LOGIN": SocketLogin, "DOOR_CLASS_BITS": doorClassBits, "TREE_HIDDEN": TreeHidden, "TREE_HOST_ONLY": TreeHostOnly,
 		"PATH_LEN": pathLen, "KEY_PATH_LEN": keyPathLen, "TOOL_LEN": toolLen, "PROGRAM_LEN": programLen, "NAME_LEN": nameLen,
 		"ARG_LEN": argLen, "ARGS": args, "STEPS": steps,
 	}

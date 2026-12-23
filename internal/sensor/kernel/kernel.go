@@ -38,8 +38,9 @@ var object []byte
 // Kernel is the running kernel part.
 type Kernel struct {
 	collection *ebpf.Collection
-	links      []link.Link
-	reader     *ringbuf.Reader
+	// links are the attached programs, by the name of their pin.
+	links  map[string]link.Link
+	reader *ringbuf.Reader
 }
 
 func loadSpec() (*ebpf.CollectionSpec, error) {
@@ -104,7 +105,7 @@ func Load() (*Kernel, error) {
 		}
 		return nil, fmt.Errorf("load the kernel programs: %w", err)
 	}
-	k := &Kernel{collection: collection}
+	k := &Kernel{collection: collection, links: map[string]link.Link{}}
 	if err := k.start(kept, mapFolder, linkFolder); err != nil {
 		k.Close()
 		return nil, err
@@ -219,7 +220,7 @@ func (k *Kernel) attach(folder string) error {
 		if err != nil {
 			return fmt.Errorf("attach %s: %w", name, err)
 		}
-		k.links = append(k.links, attached)
+		k.links[version+"-"+name] = attached
 		if err := attached.Pin(filepath.Join(folder, version+"-"+name)); err != nil {
 			return fmt.Errorf("pin %s: %w", name, err)
 		}
@@ -241,6 +242,46 @@ func boolRank(a, b bool) int {
 	default:
 		return 1
 	}
+}
+
+// Keep makes sure the programs and maps would still outlive the sensor. It
+// reports whether somebody had removed them.
+func (k *Kernel) Keep() (removed bool, err error) {
+	mapFolder, linkFolder := filepath.Join(PinFolder, "maps"), filepath.Join(PinFolder, "links")
+	for _, folder := range []string{mapFolder, linkFolder} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			return false, fmt.Errorf("prepare %s: %w", folder, err)
+		}
+	}
+	keep := func(name string, pin func(string) error) error {
+		if _, err := os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		removed = true
+		return pin(name)
+	}
+	for name, m := range k.collection.Maps {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		if err := keep(filepath.Join(mapFolder, name), func(path string) error {
+			// The library remembers where it was pinned before.
+			fresh, err := m.Clone()
+			if err != nil {
+				return err
+			}
+			defer fresh.Close()
+			return fresh.Pin(path)
+		}); err != nil {
+			return removed, fmt.Errorf("pin the map %s again: %w", name, err)
+		}
+	}
+	for name, attached := range k.links {
+		if err := keep(filepath.Join(linkFolder, name), attached.Pin); err != nil {
+			return removed, fmt.Errorf("pin %s again: %w", name, err)
+		}
+	}
+	return removed, nil
 }
 
 // Close lets go of the kernel part and leaves it running.
@@ -448,6 +489,12 @@ func (k *Kernel) SetTemporary(folders map[InodeKey]uint32) error {
 	return replace(k, "temporary", folders)
 }
 
+// SetTrees replaces the folders no service may change anything in.
+func (k *Kernel) SetTrees(trees map[InodeKey]uint32) error { return replace(k, "trees", trees) }
+
+// SetAbove replaces the folders with doors somewhere below them.
+func (k *Kernel) SetAbove(folders map[InodeKey]uint32) error { return replace(k, "above", folders) }
+
 // SetShells replaces the names of programs that count as shells, and tells
 // the kernel which programs are many tools in one.
 func (k *Kernel) SetShells(names []string) error {
@@ -556,6 +603,55 @@ func (k *Kernel) Askers() ([]Asker, error) {
 	}
 	slices.SortFunc(askers, func(a, b Asker) int { return int(b.At - a.At) })
 	return askers, nil
+}
+
+// Cost is what one program cost since the kernel began counting.
+type Cost struct {
+	Runs uint64
+	Time time.Duration
+}
+
+// Costs returns what each running program cost. The kernel counts only while
+// somebody asked it to, which costs time by itself.
+func Costs() (map[string]Cost, error) {
+	folder := filepath.Join(PinFolder, "links")
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, fmt.Errorf("list the pinned programs: %w", err)
+	}
+	costs := map[string]Cost{}
+	for _, entry := range entries {
+		cost, err := costOf(filepath.Join(folder, entry.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("look at %s: %w", entry.Name(), err)
+		}
+		_, name, _ := strings.Cut(entry.Name(), "-")
+		_, name, _ = strings.Cut(name, "-")
+		costs[name] = cost
+	}
+	return costs, nil
+}
+
+func costOf(pin string) (Cost, error) {
+	attached, err := link.LoadPinnedLink(pin, nil)
+	if err != nil {
+		return Cost{}, err
+	}
+	defer attached.Close()
+	info, err := attached.Info()
+	if err != nil {
+		return Cost{}, err
+	}
+	program, err := ebpf.NewProgramFromID(info.Program)
+	if err != nil {
+		return Cost{}, err
+	}
+	defer program.Close()
+	stats, err := program.Stats()
+	if err != nil {
+		return Cost{}, err
+	}
+	return Cost{Runs: stats.RunCount, Time: stats.Runtime}, nil
 }
 
 // Health is how the kernel part is doing, for whoever looks from beside the

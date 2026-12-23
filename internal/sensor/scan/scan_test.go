@@ -73,7 +73,7 @@ func (m memory) Keep(digest string, content []byte) error {
 
 func doors(t *testing.T, h Host) []Door {
 	t.Helper()
-	found, err := h.Doors(context.Background(), []string{"/srv/apps/shop"})
+	found, err := h.Doors(context.Background(), []string{"/srv/apps/shop"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,4 +504,47 @@ func FuzzDescribe(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestLocalListeners(t *testing.T) {
+	h := host(t, map[string]string{
+		"/proc/net/unix": "Num       RefCount Protocol Flags    Type St Inode Path\n" +
+			"0000000000000000: 00000002 00000000 00010000 0001 01 501 /tmp/tmux-0/default\n" +
+			"0000000000000000: 00000003 00000000 00000000 0001 03 502 /tmp/tmux-0/default\n" +
+			"0000000000000000: 00000002 00000000 00010000 0001 01 503 @abstract\n" +
+			"0000000000000000: 00000002 00000000 00010000 0001 01 504 /run/with a space\n",
+	})
+	folder := h.at("/proc/42/fd")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for handle, inode := range map[string]string{"3": "501", "4": "502", "5": "504"} {
+		if err := os.Symlink("socket:["+inode+"]", filepath.Join(folder, handle)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, err := h.LocalListeners()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(found, func(a, b Listener) int { return strings.Compare(a.Path, b.Path) })
+	if want := []Listener{{"/run/with a space", 42}, {"/tmp/tmux-0/default", 42}}; !slices.Equal(found, want) {
+		t.Errorf("found %+v", found)
+	}
+}
+
+func TestAStarInADoorStandsForWhatIsThere(t *testing.T) {
+	h := host(t, map[string]string{"/etc/passwd": accounts, "/etc/python3.13/sitecustomize.py": "x", "/etc/python3/debian_config": "x"})
+	var found []string
+	for _, d := range doors(t, h) {
+		if strings.HasPrefix(d.Path, "/etc/python") {
+			found = append(found, d.Path)
+		}
+		if strings.Contains(d.Path, "*") {
+			t.Errorf("%s was taken for a path", d.Path)
+		}
+	}
+	if !slices.Equal(found, []string{"/etc/python3", "/etc/python3.13"}) {
+		t.Errorf("found %v", found)
+	}
 }

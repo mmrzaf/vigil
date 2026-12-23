@@ -113,7 +113,7 @@ func phraseDoor(d *fact.Door) (done, attempt string) {
 		return first, "change " + show(d.Path)
 	}
 	where := show(d.Path)
-	if class := className(d.Class); class != "" {
+	if class := ClassName(d.Class); class != "" {
 		where += " (" + class + ")"
 	}
 	switch d.Change {
@@ -277,6 +277,9 @@ func phraseLogin(f fact.Fact) string {
 	if l.Address != "" {
 		as += " from " + show(l.Address)
 	}
+	if f.Loose {
+		as += " while Vigil was off"
+	}
 	switch l.Why {
 	case fact.UnknownKey:
 		return "A key you have never approved" + as
@@ -297,7 +300,11 @@ func phraseLogin(f fact.Fact) string {
 	case fact.BeforeVigil:
 		return show(l.User) + " was already logged in when Vigil was installed" + reasonIn(l.Address)
 	}
-	return "Logged in as " + show(l.User) + " from " + show(l.Address) + " with key " + quote(l.KeyName)
+	text := "Logged in as " + show(l.User) + " from " + show(l.Address) + " with key " + quote(l.KeyName)
+	if f.Loose {
+		text += ", while Vigil was off"
+	}
+	return text
 }
 
 func reasonIn(text string) string {
@@ -341,13 +348,14 @@ func Who(a fact.Author) string {
 	return "nobody known"
 }
 
-func className(class fact.DoorClass) string {
+// ClassName says what a class of doors is, for people.
+func ClassName(class fact.DoorClass) string {
 	return map[fact.DoorClass]string{
 		fact.Keys: "SSH keys", fact.Accounts: "accounts", fact.Sudo: "sudo rules",
 		fact.LoginRule: "login settings", fact.Units: "systemd units", fact.Jobs: "scheduled jobs",
 		fact.Programs: "programs", fact.Libraries: "library loading", fact.Startup: "shell startup",
 		fact.Deploys: "deployment files", fact.Boot: "boot and kernel settings", fact.Sources: "package sources", fact.Firewall: "firewall",
-		fact.Setuid: "runs as root for everyone", fact.Self: "Vigil's own files",
+		fact.Setuid: "runs as root for everyone", fact.Self: "Vigil's own files", fact.Home: "hidden files in the home of somebody who logs in",
 	}[class]
 }
 
@@ -363,6 +371,8 @@ func socketName(s fact.Socket) string {
 		return "the system bus"
 	case fact.VigilSock:
 		return "Vigil's socket"
+	case fact.LoginSock:
+		return "a program in your own session"
 	}
 	if s.Path == "" {
 		return "a local socket"
@@ -382,6 +392,9 @@ var powerNames = map[string]string{
 	"bpf":             "load programs into the kernel",
 	"perfmon":         "watch the kernel",
 	"raw-disk":        "open the raw disk",
+	"mount":           "mount something over the host's files",
+	"terminal-input":  "type into somebody's terminal",
+	"setfcap":         "give programs powers of their own",
 	"kernel-settings": "change kernel settings",
 	"control-groups":  "move processes between services",
 	"dac_override":    "write files that are not theirs",

@@ -341,6 +341,45 @@ func (s *Sensor) isRemote(pids []int) bool {
 	})
 }
 
+// findMissedLogins tells of those who logged in while the sensor was away and
+// have left again. Those who are still there have been found already.
+func (s *Sensor) findMissedLogins(ctx context.Context, written []fact.Fact) error {
+	if s.state.Alive.IsZero() {
+		return nil
+	}
+	logins, err := sshd.Since(ctx, s.Host.Run, s.state.Alive)
+	if err != nil {
+		return err
+	}
+	for _, past := range logins {
+		told := slices.ContainsFunc(written, func(f fact.Fact) bool {
+			return f.Kind == fact.LoginStarted && f.Login != nil && f.Login.User == past.Login.User &&
+				f.Login.Address == past.Login.Address && f.Login.Key == past.Login.Key
+		})
+		if told || past.At.Before(s.state.Alive) || s.isKnownLeader(past.PID) {
+			continue
+		}
+		author, login := s.judge(past.Login)
+		s.state.LastLogin++
+		author.Origin = originName(loginBit | s.state.LastLogin)
+		if past.Session != "" {
+			s.missed[past.Session] = author
+		}
+		s.record(fact.Fact{Kind: fact.LoginStarted, Outcome: fact.Seen, Author: author, Login: &login, Loose: true})
+		s.record(fact.Fact{Kind: fact.LoginEnded, Outcome: fact.Seen, Author: author})
+	}
+	return nil
+}
+
+func (s *Sensor) isKnownLeader(pid int) bool {
+	for _, l := range s.state.Logins {
+		if l.Leader == pid {
+			return true
+		}
+	}
+	return false
+}
+
 // restoreLogins brings logins from before a restart back, and adopts the
 // sessions that nobody knows.
 func (s *Sensor) restoreLogins(ctx context.Context, first bool) error {

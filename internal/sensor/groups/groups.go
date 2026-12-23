@@ -84,6 +84,14 @@ func Classify(name string) Group {
 	return g
 }
 
+// Gone says what a group was that no longer exists, by its name alone.
+func Gone(name string) Group {
+	if strings.HasPrefix(name, "session-") {
+		return Classify("/user.slice/user-0.slice/" + name)
+	}
+	return Classify("/system.slice/" + name)
+}
+
 // Walk returns every control group by its number.
 func Walk(root string) (map[uint64]Group, error) {
 	found := map[uint64]Group{}

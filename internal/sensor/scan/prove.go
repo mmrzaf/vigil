@@ -100,7 +100,7 @@ func (h Host) Prove(ctx context.Context, contents bool) (fact.Proof, error) {
 		if !slices.Contains(proven, d.Class) {
 			continue
 		}
-		err := h.walk(d, func(name string, info fs.FileInfo) error {
+		look := func(name string, info fs.FileInfo) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -138,9 +138,12 @@ func (h Host) Prove(ctx context.Context, contents bool) (fact.Proof, error) {
 			}
 			proof.Findings = append(proof.Findings, finding)
 			return nil
-		})
-		if err != nil {
-			return fact.Proof{}, err
+		}
+		for _, name := range h.expand(d.Path) {
+			d.Path = name
+			if err := h.walk(d, look); err != nil {
+				return fact.Proof{}, err
+			}
 		}
 	}
 	for name := range sums {

@@ -46,9 +46,13 @@ type Kernel interface {
 	SetNamedDoors(doors map[kernel.NameKey]uint32) error
 	SetSockets(sockets map[kernel.InodeKey]uint32) error
 	SetTemporary(folders map[kernel.InodeKey]uint32) error
+	SetTrees(trees map[kernel.InodeKey]uint32) error
+	SetAbove(folders map[kernel.InodeKey]uint32) error
 	SetShells(names []string) error
 	SetRule(rule kernel.Rule, mode kernel.Mode) error
 	Beat() error
+	LetGo() error
+	Keep() (removed bool, err error)
 	Dropped() (uint64, error)
 	Skipped() (map[uint64]uint64, error)
 	Askers() ([]kernel.Asker, error)
@@ -117,6 +121,9 @@ type Sensor struct {
 	due      map[string]time.Time
 	// first is set on the day the sensor comes to this host.
 	first bool
+	// missed has the logins that came while the sensor was away, by the
+	// number of their session.
+	missed map[string]fact.Author
 	// lifted is until when a recovery code keeps every rule from refusing.
 	lifted time.Time
 }
@@ -140,6 +147,11 @@ type state struct {
 	Containers map[string]known       `json:"containers"`
 	Changes    map[string][]versioned `json:"changes"`
 	Surveyed   surveyed               `json:"surveyed"`
+	// Runs has the services that run a program from an unusual place, by its
+	// path.
+	Runs map[string][]string `json:"runs"`
+	// Alive is when the sensor last saved this.
+	Alive time.Time `json:"alive"`
 	// Answered is the last of the owner's answers that was acted on.
 	Answered uint64 `json:"answered"`
 }
@@ -162,6 +174,7 @@ func New(cfg Config) (*Sensor, error) {
 		Config: cfg, journal: writer, store: kept, book: answer.NewBook(), requests: make(chan func(), 64),
 		running: map[uint64]*running{}, touched: map[string]*touch{}, suspects: map[string]time.Time{},
 		listens: map[uint16]listen{}, recent: map[string]*repeat{}, skipped: map[uint64]uint64{}, due: map[string]time.Time{},
+		missed: map[string]fact.Author{},
 	}
 	if _, err := kept.Load(stateName, &s.state); err != nil {
 		// Without it the sensor starts over, which is loud and safe.
@@ -194,6 +207,9 @@ func (st *state) fill() {
 	}
 	if st.Containers == nil {
 		st.Containers = map[string]known{}
+	}
+	if st.Runs == nil {
+		st.Runs = map[string][]string{}
 	}
 	if st.Changes == nil {
 		st.Changes = map[string][]versioned{}
@@ -236,12 +252,12 @@ func (s *Sensor) Start(ctx context.Context) error {
 	if err := s.pushSockets(); err != nil {
 		return err
 	}
-	if err := s.pushTemporary(); err != nil {
+	if err := errors.Join(s.pushTemporary(), s.pushTrees()); err != nil {
 		return err
 	}
 	// The doors as they were known, until they have been looked at.
 	if !s.first {
-		doors, err := s.Host.Doors(ctx, s.deployFolders())
+		doors, err := s.Host.Doors(ctx, s.deployFolders(), s.unusualPrograms())
 		if err != nil {
 			return err
 		}
@@ -316,6 +332,9 @@ func (s *Sensor) Do(ctx context.Context, work func()) error {
 
 func (s *Sensor) stop() error {
 	s.tasks.Wait()
+	// Logins cannot be labelled from here on. Whoever stopped the sensor had
+	// the right to, and must not be kept out by what it leaves behind.
+	s.try("let the rules go", s.Kernel.LetGo())
 	s.flushRepeats(true)
 	s.record(fact.Fact{Kind: fact.SensorStopping, Author: vigil, Outcome: fact.Seen})
 	s.flush()
@@ -345,6 +364,9 @@ func (s *Sensor) Tick(ctx context.Context) {
 	}
 	if s.every("groups", 2*time.Second) {
 		s.try("look at the control groups", s.refreshGroups(ctx))
+	}
+	if s.every("sockets", 10*time.Minute) {
+		s.try("find the local sockets", s.pushSockets())
 	}
 	if s.every("state", 15*time.Second) {
 		s.try("sign the journal's end", s.signEnd(false))
@@ -429,7 +451,7 @@ func (s *Sensor) flush() {
 // save stores the state together with the journal's end, so that after a
 // crash the sensor can tell what it had already written down.
 func (s *Sensor) save() error {
-	s.state.Seq = s.journal.Head().Seq
+	s.state.Seq, s.state.Alive = s.journal.Head().Seq, s.Now()
 	if err := s.store.Save(stateName, s.state); err != nil {
 		return err
 	}
@@ -501,6 +523,13 @@ func (s *Sensor) checkBlind() {
 		delete(s.due, "doors")
 	}
 	s.dropped = dropped
+
+	removed, err := s.Kernel.Keep()
+	s.try("keep the kernel programs in place", err)
+	if removed {
+		s.record(fact.Fact{Kind: fact.DoorChanged, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Seen, Loose: true,
+			Door: &fact.Door{Class: fact.Self, Change: fact.Untouched, Path: kernel.PinFolder}})
+	}
 
 	skipped, err := s.Kernel.Skipped()
 	if err != nil {

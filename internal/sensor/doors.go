@@ -73,19 +73,24 @@ func (s *Sensor) onDoor(k kernel.Fact, f fact.Fact) {
 		s.recordOnce(repeatKey(f), f)
 		return
 	}
-	if f.Door.Class == fact.Setuid {
-		if _, ok := scan.DoorFor(s.doors, name); !ok {
-			// It lies where nothing else is a door. What makes it one has
-			// just been seen.
+	if !s.isDoor(name) && !s.isDoor(f.Door.Path) {
+		// It lies where nobody compares the files: the kernel's word is all
+		// there is.
+		if f.Door.Class == fact.Setuid {
 			f.Door.Change = fact.Added
 			f.Door.Details = []fact.Detail{{Change: fact.Added, What: fact.SetuidDetail, Name: name}}
-			s.recordOnce(repeatKey(f), f)
-			return
 		}
+		s.recordOnce(repeatKey(f), f)
+		return
 	}
 	for _, touched := range []string{name, f.Door.Path} {
 		s.touch(touched, f)
 	}
+}
+
+func (s *Sensor) isDoor(name string) bool {
+	_, ok := scan.DoorFor(s.doors, name)
+	return ok
 }
 
 func (s *Sensor) touch(name string, f fact.Fact) {
@@ -315,7 +320,7 @@ func (s *Sensor) tell(ctx context.Context, changes []scan.Change, by func(string
 // taken as it is, because it was not a door when it was put there. Only a way
 // in is told, with whoever brought the door about.
 func (s *Sensor) findDoors(ctx context.Context, author fact.Author, steps []fact.Step) error {
-	doors, err := s.Host.Doors(ctx, s.deployFolders())
+	doors, err := s.Host.Doors(ctx, s.deployFolders(), s.unusualPrograms())
 	if err != nil {
 		return err
 	}
@@ -482,7 +487,7 @@ func (s *Sensor) lookAround(ctx context.Context, first bool) error {
 	if err := s.knowContainers(ctx, first); err != nil {
 		s.try("look at the containers", err)
 	}
-	doors, err := s.Host.Doors(ctx, s.deployFolders())
+	doors, err := s.Host.Doors(ctx, s.deployFolders(), s.unusualPrograms())
 	if err != nil {
 		return err
 	}
@@ -510,7 +515,13 @@ func (s *Sensor) lookAround(ctx context.Context, first bool) error {
 	if err != nil {
 		return err
 	}
-	return s.tell(ctx, s.leaveOut(scan.Compare(s.state.Files, now), written), func(string) *touch { return unseen })
+	// The kernel may have seen who it was, and what it saw waits in its
+	// buffer. Only what that leaves open was seen by nobody.
+	for _, change := range s.leaveOut(scan.Compare(s.state.Files, now), written) {
+		s.suspects[change.Path] = s.Now()
+	}
+	s.try("find the logins that were missed", s.findMissedLogins(ctx, written))
+	return nil
 }
 
 // leaveOut accepts the changes that the journal already tells of. They were
@@ -546,9 +557,6 @@ func (s *Sensor) leaveOut(changes []scan.Change, written []fact.Fact) []scan.Cha
 // change whose report is on its way, so it is only suspected at first.
 func (s *Sensor) scanDoors(ctx context.Context) error {
 	if err := s.findDoors(ctx, unseen.author, nil); err != nil {
-		return err
-	}
-	if err := s.pushSockets(); err != nil {
 		return err
 	}
 	now, err := s.Host.Take(s.doors, s.state.Files, s.store)
@@ -597,7 +605,7 @@ func (s *Sensor) pushDoors() error {
 	byInode := map[kernel.InodeKey]uint32{}
 	byName := map[kernel.NameKey]uint32{}
 	for name, file := range s.state.Files {
-		number := doorNumbers[file.Class]
+		number := s.doorValue(name, file.Class)
 		switch {
 		case file.IsFolder():
 			if file.Entries {
@@ -618,13 +626,55 @@ func (s *Sensor) pushDoors() error {
 	// Doors that do not exist yet are known by name alone.
 	for _, d := range s.doors {
 		if _, exists := s.state.Files[d.Path]; !exists || (d.Folder || d.Tree) {
-			s.nameDoor(byName, d.Path, doorNumbers[d.Class])
+			s.nameDoor(byName, d.Path, s.doorValue(d.Path, d.Class))
 		}
 	}
 	if err := s.Kernel.SetDoors(byInode); err != nil {
 		return err
 	}
-	return s.Kernel.SetNamedDoors(byName)
+	if err := s.Kernel.SetNamedDoors(byName); err != nil {
+		return err
+	}
+	return s.pushAbove()
+}
+
+// pushAbove tells the kernel the folders that must not be moved away, because
+// there are doors below them.
+func (s *Sensor) pushAbove() error {
+	above := map[kernel.InodeKey]uint32{}
+	seen := map[string]bool{}
+	note := func(name string, class fact.DoorClass) {
+		for folder := path.Dir(name); folder != "/" && folder != "." && !seen[folder]; folder = path.Dir(folder) {
+			seen[folder] = true
+			if key, ok := s.inodeOf(folder); ok {
+				above[key] = doorNumbers[class]
+			}
+		}
+	}
+	for _, d := range s.doors {
+		if d.Class != fact.Config {
+			note(d.Path+"/x", d.Class)
+		}
+	}
+	trees, err := s.Host.Trees()
+	if err != nil {
+		return err
+	}
+	for _, tree := range trees {
+		if tree.Class != "" {
+			note(tree.Path+"/x", tree.Class)
+		}
+	}
+	return s.Kernel.SetAbove(above)
+}
+
+// doorValue is a door's class for the kernel. A service may change a program
+// that nobody but itself runs.
+func (s *Sensor) doorValue(name string, class fact.DoorClass) uint32 {
+	if by := s.state.Runs[name]; len(by) == 1 {
+		return kernel.OnlyRunBy(doorNumbers[class], s.number(by[0]))
+	}
+	return doorNumbers[class]
 }
 
 func (s *Sensor) nameDoor(doors map[kernel.NameKey]uint32, name string, number uint32) {

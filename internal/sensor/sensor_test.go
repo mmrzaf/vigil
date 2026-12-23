@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,7 @@ func TestAChangeWhileTheSensorWasOff(t *testing.T) {
 	w.stop()
 	w.write("/etc/passwd", passwd+"support:x:0:0::/root:/bin/bash\n")
 	w.start()
+	w.pass(4 * time.Second)
 	f := w.one(fact.DoorChanged)
 	if f.Author.Kind != fact.Unknown || !f.Loose || judge.Of(f).Verdict != judge.Page {
 		t.Errorf("recorded %+v", f)
@@ -231,6 +233,7 @@ func TestACrashDoesNotTellTwice(t *testing.T) {
 	w.crash()
 	w.now = w.now.Add(time.Minute)
 	w.start()
+	w.pass(4 * time.Second)
 	if after := w.of(fact.DoorChanged); len(after) != before {
 		t.Errorf("told again: %+v", after[before:])
 	}
@@ -1047,5 +1050,145 @@ func TestAProof(t *testing.T) {
 	}
 	if f, ok := got["/usr/sbin/nginx"]; ok {
 		t.Errorf("a program as its package has it: %+v", f)
+	}
+}
+
+// What happened while the sensor was away waits in the kernel, with its
+// author. Only what the kernel did not see was seen by nobody.
+func TestTheKernelsWordOnWhatHappenedMeanwhile(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "198.51.100.9", auth))
+	w.pass(time.Second)
+	w.stop()
+	w.write("/etc/cron.d/job", "0 3 * * * root /usr/local/bin/backup\n")
+	w.start()
+	w.saw(door(w.kernel.authors[620], kernel.DoorCreated, 7, kernel.OutcomeSeen, "/etc/cron.d", "job"))
+	w.pass(4 * time.Second)
+	if f := w.one(fact.DoorChanged); f.Author.Kind != fact.Owner || f.Loose {
+		t.Errorf("recorded %+v", f)
+	}
+}
+
+func TestALoginWhileTheSensorWasAway(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.pass(time.Second)
+	w.stop()
+	w.now = w.now.Add(time.Minute)
+	_, print := publicKey("intruder")
+	at := strconv.FormatInt(w.now.UnixMicro(), 10)
+	w.runs["/usr/bin/journalctl"] = `{"MESSAGE":"Accepted publickey for root from 203.0.113.9 port 2 ssh2: ED25519 ` + print + `","_PID":"900","__REALTIME_TIMESTAMP":"` + at + `","_AUDIT_SESSION":"4294967295"}
+{"MESSAGE":"pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)","_PID":"900","__REALTIME_TIMESTAMP":"` + at + `","_AUDIT_SESSION":"83"}
+`
+	w.write("/etc/cron.d/job", "* * * * * root /tmp/x\n")
+	w.start()
+	// Its session is gone, and all the kernel has is the session's name.
+	seen := door(kernel.Author{Kind: kernel.AuthorService, Origin: 4711}, kernel.DoorCreated, 7, kernel.OutcomeSeen, "/etc/cron.d", "job")
+	seen.GroupName = "session-83.scope"
+	w.saw(seen)
+	w.pass(4 * time.Second)
+
+	var login fact.Fact
+	for _, f := range w.of(fact.LoginStarted) {
+		if f.Loose {
+			login = f
+		}
+	}
+	if login.Login == nil || login.Author.Kind != fact.Stranger || login.Login.Why != fact.UnknownKey || judge.Of(login).Verdict != judge.Page {
+		t.Fatalf("the login is %+v", login)
+	}
+	if f := w.one(fact.DoorChanged); f.Author.Origin != login.Author.Origin || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("the change is by %+v, not by %+v", f.Author, login.Author)
+	}
+}
+
+func TestStoppingLetsEverybodyIn(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.pass(time.Second)
+	if w.kernel.beats == 0 {
+		t.Fatal("the sensor gave no sign of life")
+	}
+	w.stop()
+	if w.kernel.beats != 0 {
+		t.Error("the rules go on refusing after the sensor was stopped")
+	}
+}
+
+func TestTheKernelKnowsWhatServicesHaveNoBusinessIn(t *testing.T) {
+	w := newWorld(t)
+	for _, folder := range []string{"/usr/bin", "/run/systemd", "/home/deploy", "/root"} {
+		w.write(folder+"/x", "")
+	}
+	w.start()
+	class := func(name string) uint32 {
+		key, ok := w.sensor.inodeOf(name)
+		if !ok {
+			t.Fatalf("there is no %s", name)
+		}
+		return w.kernel.trees[key]
+	}
+	if class("/usr") != doorNumbers[fact.Programs] || class("/run/systemd") != doorNumbers[fact.Units] {
+		t.Errorf("the trees are %+v", w.kernel.trees)
+	}
+	for _, home := range []string{"/root", "/home/deploy"} {
+		if class(home) != doorNumbers[fact.Home]|kernel.TreeHidden {
+			t.Errorf("%s is guarded as %x", home, class(home))
+		}
+	}
+	// The kernel's word on something no scan looks at is told as it is.
+	w.enrol()
+	shop := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/shop.service")}
+	w.pass(3 * time.Second)
+	w.saw(door(shop, kernel.DoorCreated, doorNumbers[fact.Home], kernel.OutcomeRefused, "/root/.vim/plugin", "x.vim"))
+	if f := w.one(fact.DoorChanged); f.Door.Class != fact.Home || f.Door.Path != "/root/.vim/plugin/x.vim" || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("recorded %+v", f.Door)
+	}
+}
+
+// A script that one service runs is a way into it for every other.
+func TestProgramsFromUnusualPlacesAreDoors(t *testing.T) {
+	w := newWorld(t)
+	w.write("/srv/jobs/nightly", "#!/bin/sh\n")
+	w.write("/srv/jobs/shared", "#!/bin/sh\n")
+	w.start()
+	w.enrol()
+	job := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/nightly.service")}
+	other := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/panel.service")}
+	w.pass(3 * time.Second)
+	// It is over before anybody looked at its group.
+	brief := start(kernel.Author{Kind: kernel.AuthorService, Origin: 4712}, "/srv/jobs/nightly", kernel.ProgramNew, 0)
+	brief.GroupName = "nightly.service"
+	w.saw(brief)
+	w.saw(start(job, "/srv/jobs/shared", kernel.ProgramNew, 0))
+	w.saw(start(other, "/srv/jobs/shared", kernel.ProgramNew, 0))
+	w.saw(start(other, "/usr/bin/id", kernel.ProgramNew, 0))
+
+	folder, _ := w.sensor.inodeOf("/srv/jobs")
+	value := func(name string) uint32 {
+		key, _ := kernel.NewNameKey(folder, name)
+		return w.kernel.named[key]
+	}
+	if want := kernel.OnlyRunBy(doorNumbers[fact.Programs], w.sensor.number("nightly")); value("nightly") != want {
+		t.Errorf("a program of one service is guarded as %x, want %x", value("nightly"), want)
+	}
+	if value("shared") != doorNumbers[fact.Programs] {
+		t.Errorf("a shared program is guarded as %x", value("shared"))
+	}
+	if len(w.sensor.state.Runs) != 2 {
+		t.Errorf("remembered %v", w.sensor.state.Runs)
+	}
+}
+
+func TestTheSensorNoticesThatItWasTakenOutOfTheKernel(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.pass(time.Second)
+	w.kernel.unpinned = true
+	w.pass(11 * time.Second)
+	if f := w.one(fact.DoorChanged); f.Door.Class != fact.Self || judge.Of(f).Verdict != judge.Page {
+		t.Errorf("recorded %+v", f)
 	}
 }

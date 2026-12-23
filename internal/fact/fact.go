@@ -134,7 +134,9 @@ const (
 	Firewall  DoorClass = "firewall"
 	Config    DoorClass = "config"
 	Setuid    DoorClass = "setuid"
-	Self      DoorClass = "vigil"
+	// Home is what programs keep hidden in the home of somebody who logs in.
+	Home DoorClass = "home"
+	Self DoorClass = "vigil"
 )
 
 // Change says what happened to a door.
@@ -258,8 +260,10 @@ const (
 	Containerd SocketClass = "containerd"
 	Systemd    SocketClass = "systemd"
 	Bus        SocketClass = "bus"
-	VigilSock  SocketClass = "vigil"
-	OtherSock  SocketClass = "other"
+	// LoginSock belongs to a program the owner runs in a session.
+	LoginSock SocketClass = "login"
+	VigilSock SocketClass = "vigil"
+	OtherSock SocketClass = "other"
 )
 
 // Socket is a local socket that was reached.

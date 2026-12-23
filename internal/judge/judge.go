@@ -185,10 +185,10 @@ var Table = []Line{
 }
 
 var (
-	controlSockets = []fact.SocketClass{fact.Docker, fact.Containerd, fact.Systemd}
+	controlSockets = []fact.SocketClass{fact.Docker, fact.Containerd, fact.Systemd, fact.LoginSock}
 	controlPowers  = []string{
 		"sys_admin", "sys_module", "sys_rawio", "sys_ptrace", "sys_boot", "mac_admin", "mac_override",
-		"bpf", "perfmon", "net_admin", "raw-disk", "kernel-settings", "control-groups",
+		"bpf", "perfmon", "net_admin", "setfcap", "mount", "terminal-input", "raw-disk", "kernel-settings", "control-groups",
 	}
 	waysIn        = []fact.DoorClass{fact.Keys, fact.Accounts, fact.Sudo, fact.Setuid}
 	waysInDetails = []fact.What{fact.KeyDetail, fact.AccountDetail, fact.MemberDetail, fact.SudoDetail, fact.SetuidDetail}

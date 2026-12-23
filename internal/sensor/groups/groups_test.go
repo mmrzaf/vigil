@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+func TestGone(t *testing.T) {
+	if g := Gone("session-83.scope"); g.Kind != Session || g.Name != "83" {
+		t.Errorf("a session that ended is %+v", g)
+	}
+	if g := Gone("shop.service"); g.Kind != Unit || g.Name != "shop" {
+		t.Errorf("a unit that ended is %+v", g)
+	}
+}
+
 func TestClassify(t *testing.T) {
 	id := strings.Repeat("0a1b2c3d", 8)
 	for name, want := range map[string]Group{

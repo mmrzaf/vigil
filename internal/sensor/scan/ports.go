@@ -139,15 +139,34 @@ func parseHexAddress(text string) (netip.AddrPort, error) {
 }
 
 func (h Host) findHolders(ports []Port) error {
-	wanted := map[string][]int{}
-	for i, p := range ports {
-		name := "socket:[" + strconv.FormatUint(p.inode, 10) + "]"
-		wanted[name] = append(wanted[name], i)
+	wanted := map[uint64]bool{}
+	for _, p := range ports {
+		wanted[p.inode] = true
 	}
+	holders, err := h.holders(wanted)
+	if err != nil {
+		return err
+	}
+	for i := range ports {
+		if held, ok := holders[ports[i].inode]; ok {
+			ports[i].PID, ports[i].Program = held.pid, held.program
+		}
+	}
+	return nil
+}
+
+type holder struct {
+	pid     int
+	program string
+}
+
+// holders returns one of the processes that hold each of the given sockets.
+func (h Host) holders(wanted map[uint64]bool) (map[uint64]holder, error) {
 	processes, err := os.ReadDir(h.at("/proc"))
 	if err != nil {
-		return fmt.Errorf("list the processes: %w", err)
+		return nil, fmt.Errorf("list the processes: %w", err)
 	}
+	found := map[uint64]holder{}
 	for _, process := range processes {
 		pid, err := strconv.Atoi(process.Name())
 		if err != nil {
@@ -164,15 +183,65 @@ func (h Host) findHolders(ports []Port) error {
 			if err != nil {
 				continue
 			}
-			for _, i := range wanted[target] {
-				if ports[i].PID == 0 {
-					ports[i].PID = pid
-					ports[i].Program, _ = os.Readlink(filepath.Join(folder, "exe"))
-				}
+			number, isSocket := strings.CutPrefix(target, "socket:[")
+			if !isSocket {
+				continue
+			}
+			inode, err := strconv.ParseUint(strings.TrimSuffix(number, "]"), 10, 64)
+			if err != nil || !wanted[inode] {
+				continue
+			}
+			if _, known := found[inode]; !known {
+				program, _ := os.Readlink(filepath.Join(folder, "exe"))
+				found[inode] = holder{pid: pid, program: program}
 			}
 		}
 	}
-	return nil
+	return found, nil
+}
+
+// Listener is a local socket somebody waits for connections on.
+type Listener struct {
+	Path string
+	PID  int
+}
+
+// listening is the kernel's mark on a local socket that takes connections.
+const listening = 0x10000
+
+// LocalListeners returns the local sockets with a name in the file system
+// that take connections, and who holds them.
+func (h Host) LocalListeners() ([]Listener, error) {
+	content, err := h.read("/proc/net/unix")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the local sockets: %w", err)
+	}
+	paths := map[uint64]string{}
+	wanted := map[uint64]bool{}
+	for line := range strings.Lines(string(content)) {
+		fields := strings.Fields(line)
+		if len(fields) < 8 || !strings.HasPrefix(fields[7], "/") {
+			continue
+		}
+		flags, errFlags := strconv.ParseUint(fields[3], 16, 32)
+		inode, errInode := strconv.ParseUint(fields[6], 10, 64)
+		if errFlags != nil || errInode != nil || flags&listening == 0 {
+			continue
+		}
+		paths[inode], wanted[inode] = strings.Join(fields[7:], " "), true
+	}
+	holders, err := h.holders(wanted)
+	if err != nil {
+		return nil, err
+	}
+	var list []Listener
+	for inode, held := range holders {
+		list = append(list, Listener{Path: paths[inode], PID: held.pid})
+	}
+	return list, nil
 }
 
 // skipped folders hold other systems' files: those of containers.
