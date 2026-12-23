@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/mmrzaf/vigil/internal/identity"
 )
 
 // Errors a reader of somebody else's journal acts on.
@@ -37,29 +39,6 @@ const (
 	entryContext     = "vigil journal entry v1\x00"
 	statementContext = "vigil journal statement v1\x00"
 )
-
-// ID names a journal by its writer's public key.
-type ID string
-
-// IDOf returns the journal ID for a public key.
-func IDOf(key ed25519.PublicKey) ID { return ID(base64.RawURLEncoding.EncodeToString(key)) }
-
-// Key returns the public key in the ID.
-func (id ID) Key() (ed25519.PublicKey, error) {
-	key, err := base64.RawURLEncoding.DecodeString(string(id))
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return nil, errors.New("not a journal ID")
-	}
-	return key, nil
-}
-
-// Short is enough of the ID for a person to tell journals apart.
-func (id ID) Short() string {
-	if len(id) < 8 {
-		return string(id)
-	}
-	return string(id[:8])
-}
 
 // Hash is the digest of a signed entry.
 type Hash [sha256.Size]byte
@@ -131,7 +110,7 @@ func verify(key ed25519.PublicKey, context string, payload, signature []byte) bo
 
 // Open checks an entry's signature and returns what it says. It says nothing
 // about the entry's place in the chain.
-func Open(id ID, s Signed) (Entry, error) {
+func Open(id identity.ID, s Signed) (Entry, error) {
 	key, err := id.Key()
 	if err != nil {
 		return Entry{}, err
@@ -160,7 +139,7 @@ type Head struct {
 
 // Follow checks that an entry continues a journal and returns the new end. A
 // journal seen for the first time may start at any entry.
-func Follow(id ID, head Head, s Signed) (Entry, Head, error) {
+func Follow(id identity.ID, head Head, s Signed) (Entry, Head, error) {
 	entry, err := Open(id, s)
 	if err != nil {
 		return Entry{}, head, err
@@ -199,7 +178,7 @@ func State(key ed25519.PrivateKey, statement Statement) (Signed, error) {
 }
 
 // OpenStatement checks a statement's signature and returns it.
-func OpenStatement(id ID, s Signed) (Statement, error) {
+func OpenStatement(id identity.ID, s Signed) (Statement, error) {
 	key, err := id.Key()
 	if err != nil {
 		return Statement{}, err

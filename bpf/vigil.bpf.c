@@ -306,15 +306,16 @@ static __always_inline __u32 decide(__u32 rule)
 	return OUTCOME_WOULD_REFUSE;
 }
 
-// What happens to an action that is not a habit of the service. A service
-// that is still settling is learned from instead of refused. So is a control
-// group the sensor has not looked at yet: only a trusted process can have
-// made it, a moment ago.
-static __always_inline __u32 decide_habit(__u32 rule, const struct service *service)
+// What happens to an action that is not a habit of the service. A control
+// group the sensor has not looked at yet is only reported: a trusted process
+// made it a moment ago. After a deploy, the ordinary kind of news is learned
+// instead of refused; what gives power over the host never is.
+static __always_inline __u32 decide_habit(__u32 rule, const struct service *service,
+					  bool ordinary)
 {
 	__u32 outcome = decide(rule);
 
-	if (outcome && (!service || (service->flags & SERVICE_SETTLING)))
+	if (outcome && (!service || (ordinary && (service->flags & SERVICE_SETTLING))))
 		return OUTCOME_SEEN;
 	return outcome;
 }
@@ -704,7 +705,7 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	else if (author.flags & AUTHOR_VIA_RUNTIME)
 		outcome = OUTCOME_SEEN;
 	else
-		outcome = decide_habit(rule, service);
+		outcome = decide_habit(rule, service, true);
 	if (!outcome)
 		return 0;
 
@@ -811,7 +812,7 @@ static __always_inline __u32 decide_door(const struct author *author,
 	if (!service || (service->doors & (1U << (class & 31))))
 		return OUTCOME_SEEN;
 	*rule = RULE_DOORS;
-	return decide_habit(RULE_DOORS, service);
+	return decide_habit(RULE_DOORS, service, false);
 }
 
 // A change to a name in a folder.
@@ -1102,7 +1103,7 @@ int BPF_PROG(on_open, struct file *file, int ret)
 			 (magic == PROC_MAGIC && in_proc_sys(BPF_CORE_READ(file, f_path.dentry))))
 			power = POWER_SETTINGS;
 		if (power && service && !(service->powers & (1ULL << power))) {
-			outcome = decide_habit(RULE_POWER, service);
+			outcome = decide_habit(RULE_POWER, service, false);
 			return outcome ? report_open(file, &author, FACT_POWER, RULE_POWER,
 						     outcome, 0, power) : 0;
 		}
@@ -1161,7 +1162,7 @@ int BPF_PROG(on_capable, const struct cred *cred, struct user_namespace *ns, int
 			return 0;
 		rule = RULE_POWER;
 	}
-	outcome = service ? decide_habit(rule, service) : decide(rule);
+	outcome = service ? decide_habit(rule, service, false) : decide(rule);
 	if (!outcome)
 		return 0;
 	if (!(opts & CAP_OPT_NOAUDIT) && worth_reporting(&author, FACT_POWER, cap, 0)) {
@@ -1234,7 +1235,7 @@ static __always_inline int touch_process(struct task_struct *target, __u32 kind,
 	else
 		rule = RULE_POWER;
 
-	outcome = rule == RULE_POWER ? decide_habit(rule, service) : decide(rule);
+	outcome = rule == RULE_POWER ? decide_habit(rule, service, false) : decide(rule);
 	if (!outcome)
 		return 0;
 	if (worth_reporting(&author, kind, detail, target->tgid)) {
@@ -1331,7 +1332,8 @@ int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct soc
 			return 0;
 		rule = class == SOCKET_VIGIL ? RULE_SELF : RULE_REACH;
 	}
-	outcome = rule == RULE_REACH ? decide_habit(rule, service) : decide(rule);
+	outcome = rule == RULE_REACH ? decide_habit(rule, service, class == SOCKET_BUS) :
+				      decide(rule);
 	if (!outcome)
 		return 0;
 	if (worth_reporting(&author, FACT_REACH, class, mix(key.inode, key.device))) {
@@ -1477,7 +1479,7 @@ static __always_inline int go_out(const void *address)
 	}
 
 	rule = author.kind == AUTHOR_STRANGER ? RULE_STRANGER : RULE_OUTBOUND;
-	outcome = service ? decide_habit(rule, service) : decide(rule);
+	outcome = service ? decide_habit(rule, service, true) : decide(rule);
 	if (!outcome)
 		return 0;
 	if (worth_reporting(&author, FACT_OUTBOUND, port,

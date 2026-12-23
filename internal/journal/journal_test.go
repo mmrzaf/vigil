@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/mmrzaf/vigil/internal/identity"
 )
 
 var start = time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
@@ -60,7 +62,7 @@ func readAll(t testing.TB, folder string) []Signed {
 }
 
 // follow checks a whole chain and returns its end.
-func follow(t testing.TB, id ID, entries []Signed) Head {
+func follow(t testing.TB, id identity.ID, entries []Signed) Head {
 	t.Helper()
 	var head Head
 	for _, s := range entries {
@@ -72,7 +74,7 @@ func follow(t testing.TB, id ID, entries []Signed) Head {
 	return head
 }
 
-func idOf(key ed25519.PrivateKey) ID { return IDOf(key.Public().(ed25519.PublicKey)) }
+func idOf(key ed25519.PrivateKey) identity.ID { return identity.OfPrivate(key) }
 
 func TestEntriesFormAChainAcrossRestarts(t *testing.T) {
 	t.Parallel()

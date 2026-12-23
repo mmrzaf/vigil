@@ -1,0 +1,304 @@
+// Package story puts together everything one author did, so that the owner
+// reads one story and not ten alerts.
+package story
+
+import (
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/binary"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mmrzaf/vigil/internal/answer"
+	"github.com/mmrzaf/vigil/internal/fact"
+	"github.com/mmrzaf/vigil/internal/judge"
+)
+
+// Moment is one thing in a story, or the same thing several times.
+type Moment struct {
+	Seq     uint64        `json:"seq"`
+	At      time.Time     `json:"at"`
+	Fact    fact.Fact     `json:"fact"`
+	Verdict judge.Verdict `json:"verdict"`
+	Times   int           `json:"times"`
+}
+
+// Reason is why a story has its verdict.
+type Reason struct {
+	Code    string        `json:"code"`
+	Verdict judge.Verdict `json:"verdict"`
+	Why     string        `json:"why"`
+}
+
+// Story is everything one author did in one go.
+type Story struct {
+	ID     string      `json:"id"`
+	Host   string      `json:"host"`
+	Author fact.Author `json:"author"`
+	// Lane keeps a service's trouble apart from its work.
+	Lane    string        `json:"lane"`
+	Began   time.Time     `json:"began"`
+	Last    time.Time     `json:"last"`
+	Verdict judge.Verdict `json:"verdict"`
+	Reasons []Reason      `json:"reasons,omitempty"`
+	Moments []Moment      `json:"moments"`
+	// More counts what no longer fits.
+	More   int         `json:"more,omitempty"`
+	Login  *fact.Login `json:"login,omitempty"`
+	Ended  bool        `json:"ended,omitempty"`
+	Frozen bool        `json:"frozen,omitempty"`
+	Undone bool        `json:"undone,omitempty"`
+	Reply  answer.Kind `json:"reply,omitempty"`
+}
+
+const (
+	work    = "work"
+	trouble = "trouble"
+
+	maxMoments = 100
+	// workGap separates two deploys by the same pipeline.
+	workGap = 10 * time.Minute
+	// troubleGap keeps a program that tries the same thing all day in one
+	// story.
+	troubleGap = 24 * time.Hour
+	unseenGap  = 10 * time.Minute
+)
+
+// Engine builds stories from facts. It is deterministic: the same journals
+// give the same stories on every node.
+type Engine struct {
+	stories map[string]*Story
+	open    map[string]*Story
+}
+
+// NewEngine returns an engine that goes on from stories built earlier.
+func NewEngine(earlier []*Story) *Engine {
+	e := &Engine{stories: map[string]*Story{}, open: map[string]*Story{}}
+	slices.SortFunc(earlier, func(a, b *Story) int { return a.Began.Compare(b.Began) })
+	for _, s := range earlier {
+		e.stories[key(s.Host, s.ID)] = s
+		e.open[s.group()] = s
+	}
+	return e
+}
+
+func key(host, id string) string { return answer.StoryKey(host, id) }
+
+func (s *Story) group() string { return group(s.Host, s.Author, s.Lane) }
+
+// group names what belongs together: one login, or one service's work or
+// trouble.
+func group(host string, author fact.Author, lane string) string {
+	parts := []string{host, string(author.Kind), lane}
+	switch author.Kind {
+	case fact.Owner, fact.Stranger, fact.Robot:
+		parts = append(parts, author.Origin)
+	case fact.Service, fact.System:
+		parts = append(parts, author.Name)
+	}
+	return strings.Join(parts, "\x00")
+}
+
+// Add tells the engine about a fact. It returns the story it belongs to, or
+// nil when it belongs to none.
+func (e *Engine) Add(host string, seq uint64, at time.Time, f fact.Fact) *Story {
+	judgement := judge.Of(f)
+	lane := work
+	if judgement.Verdict > judge.Quiet {
+		lane = trouble
+	}
+	loggedIn := f.Author.Kind == fact.Owner || f.Author.Kind == fact.Stranger || f.Author.Kind == fact.Robot
+	if loggedIn {
+		lane = work
+	} else if lane == work && !tells(f.Kind) {
+		return nil
+	}
+
+	s := e.open[group(host, f.Author, lane)]
+	if s == nil || s.isOver(at, loggedIn) {
+		s = &Story{
+			ID: storyID(host, seq, at), Host: host, Author: f.Author, Lane: lane, Began: at, Last: at,
+		}
+		e.stories[key(host, s.ID)] = s
+		e.open[s.group()] = s
+	}
+	s.add(seq, at, f, judgement)
+	return s
+}
+
+// tells reports whether something unremarkable is still worth a story of its
+// own when a service or the system did it.
+func tells(kind fact.Kind) bool {
+	switch kind {
+	case fact.ContainerStarted, fact.ContainerRemoved, fact.PackagesChanged, fact.DoorChanged:
+		return true
+	}
+	return false
+}
+
+func (s *Story) isOver(at time.Time, loggedIn bool) bool {
+	if loggedIn {
+		return false
+	}
+	gap := workGap
+	switch {
+	case s.Author.Kind == fact.Unknown:
+		gap = unseenGap
+	case s.Lane == trouble:
+		if s.Reply != "" {
+			return true
+		}
+		gap = troubleGap
+	}
+	return at.Sub(s.Last) > gap
+}
+
+// storyID is short enough to type and the same on every node.
+func storyID(host string, seq uint64, at time.Time) string {
+	sum := sha256.New()
+	sum.Write([]byte(host))
+	sum.Write([]byte{0})
+	var number [16]byte
+	binary.BigEndian.PutUint64(number[:8], seq)
+	binary.BigEndian.PutUint64(number[8:], uint64(at.UnixNano()))
+	sum.Write(number[:])
+	// No letters that look like digits.
+	const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+	return base32.NewEncoding(alphabet).EncodeToString(sum.Sum(nil))[:5]
+}
+
+func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judgement) {
+	if at.After(s.Last) {
+		s.Last = at
+	}
+	switch f.Kind {
+	case fact.LoginStarted:
+		s.Login = f.Login
+		// A login that was confirmed later belongs to its new author.
+		s.Author = f.Author
+	case fact.LoginEnded:
+		s.Ended = true
+	case fact.StoryFrozen:
+		s.Frozen = true
+	case fact.StoryThawed:
+		s.Frozen = false
+	case fact.StoryUndone:
+		s.Undone = true
+	}
+	if judgement.Verdict > judge.Quiet && !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == judgement.Code }) {
+		s.Reasons = append(s.Reasons, Reason{Code: judgement.Code, Verdict: judgement.Verdict, Why: judgement.Why})
+	}
+	s.settle()
+
+	same := signature(f)
+	for i := range s.Moments {
+		if signature(s.Moments[i].Fact) == same {
+			s.Moments[i].Times++
+			return
+		}
+	}
+	moment := Moment{Seq: seq, At: at, Fact: f, Verdict: judgement.Verdict, Times: 1}
+	if len(s.Moments) < maxMoments {
+		s.Moments = append(s.Moments, moment)
+		return
+	}
+	s.More++
+	// Something that matters takes the place of something that does not.
+	for i := len(s.Moments) - 1; i > 0; i-- {
+		if s.Moments[i].Verdict < moment.Verdict {
+			s.Moments = append(slices.Delete(s.Moments, i, i+1), moment)
+			return
+		}
+	}
+}
+
+// settle works out the verdict from the reasons and the owner's reply.
+func (s *Story) settle() {
+	s.Verdict = judge.Quiet
+	if s.Reply == answer.Mine {
+		return
+	}
+	for _, reason := range s.Reasons {
+		s.Verdict = max(s.Verdict, reason.Verdict)
+	}
+	if s.Reply == answer.Intruder {
+		s.Verdict = judge.Page
+	}
+}
+
+// signature is equal for two facts that would read the same.
+func signature(f fact.Fact) string { return string(f.Kind) + "\x00" + Say(f) }
+
+// Answer records the owner's reply to a story and returns it, or nil when
+// there is no such story here.
+func (e *Engine) Answer(host, id string, reply answer.Kind) *Story {
+	s := e.stories[key(host, id)]
+	if s == nil {
+		return nil
+	}
+	s.Reply = reply
+	s.settle()
+	return s
+}
+
+// Find returns the story whose ID begins with the given letters.
+func (e *Engine) Find(prefix string) ([]*Story, error) {
+	var found []*Story
+	for _, s := range e.stories {
+		if strings.HasPrefix(s.ID, strings.ToLower(prefix)) {
+			found = append(found, s)
+		}
+	}
+	if len(found) == 0 {
+		return nil, fmt.Errorf("there is no story %q", prefix)
+	}
+	return found, nil
+}
+
+// Forget drops stories that ended before a time.
+func (e *Engine) Forget(before time.Time) (dropped []*Story) {
+	for k, s := range e.stories {
+		if s.Last.Before(before) {
+			delete(e.stories, k)
+			if e.open[s.group()] == s {
+				delete(e.open, s.group())
+			}
+			dropped = append(dropped, s)
+		}
+	}
+	return dropped
+}
+
+// Waiting reports whether the story still needs the owner.
+func (s *Story) Waiting() bool { return s.Verdict == judge.Page && s.Reply == "" }
+
+// Alarms returns the codes that make a sound. A new one is a new sound.
+func (s *Story) Alarms() []string {
+	var codes []string
+	if s.Reply == answer.Mine {
+		return nil
+	}
+	for _, reason := range s.Reasons {
+		if reason.Verdict == judge.Page {
+			codes = append(codes, reason.Code)
+		}
+	}
+	return codes
+}
+
+// Held reports whether everything in the story that matters was refused.
+func (s *Story) Held() bool {
+	refused := false
+	for _, m := range s.Moments {
+		if m.Verdict == judge.Quiet || m.Fact.Kind == fact.LoginStarted {
+			continue
+		}
+		if m.Fact.Outcome != fact.Refused {
+			return false
+		}
+		refused = true
+	}
+	return refused
+}

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mmrzaf/vigil/internal/identity"
 )
 
 const (
@@ -104,7 +106,7 @@ func (w *Writer) recover() (Head, error) {
 		return Head{}, fmt.Errorf("read the newest entries: %w", err)
 	}
 
-	id := IDOf(w.key.Public().(ed25519.PublicKey))
+	id := identity.OfPrivate(w.key)
 	// The first entry of a segment is checked against the one before it when
 	// that segment is still there.
 	var head Head
@@ -145,7 +147,7 @@ func (w *Writer) recover() (Head, error) {
 	return head, nil
 }
 
-func endOfSegmentBefore(folder string, segments []segment, id ID) (Head, error) {
+func endOfSegmentBefore(folder string, segments []segment, id identity.ID) (Head, error) {
 	if len(segments) < 2 {
 		return Head{}, nil
 	}
