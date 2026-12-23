@@ -119,6 +119,7 @@ func IsAbout(f fact.Fact, what string) bool {
 type Doors struct {
 	Keys       []DoorItem `json:"keys"`
 	Accounts   []DoorItem `json:"accounts"`
+	Sudo       []DoorItem `json:"sudo"`
 	Ports      []DoorItem `json:"ports"`
 	Containers []DoorItem `json:"containers"`
 	Strong     []DoorItem `json:"strong"`
@@ -168,15 +169,10 @@ func (v *View) Doors(ctx context.Context, host string) (Doors, error) {
 		}
 		doors.Keys = append(doors.Keys, item)
 	}
-	for _, account := range inventory.Accounts {
-		doors.Accounts = append(doors.Accounts, DoorItem{Name: account.Name, About: account.About, Odd: account.Odd})
-	}
-	for _, port := range inventory.Ports {
-		doors.Ports = append(doors.Ports, DoorItem{Name: port.Name, About: port.About, Odd: port.Odd})
-	}
-	for _, container := range inventory.Containers {
-		doors.Containers = append(doors.Containers, DoorItem{Name: container.Name, About: container.About, Odd: container.Odd})
-	}
+	doors.Accounts = held(inventory.Accounts)
+	doors.Sudo = held(inventory.Sudo)
+	doors.Ports = held(inventory.Ports)
+	doors.Containers = held(inventory.Containers)
 	habits, err := v.Habits(ctx, host)
 	if err != nil {
 		return Doors{}, err
@@ -196,6 +192,14 @@ func (v *View) Doors(ctx context.Context, host string) (Doors, error) {
 		}
 	}
 	return doors, nil
+}
+
+func held(list []fact.Held) []DoorItem {
+	items := make([]DoorItem, 0, len(list))
+	for _, h := range list {
+		items = append(items, DoorItem{Name: h.Name, About: h.About, Odd: h.Odd})
+	}
+	return items
 }
 
 // Journals returns the journals of a host.

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/identity"
@@ -40,6 +41,9 @@ type Writer struct {
 	segment *os.File
 	size    int64
 	broken  error
+	damage  *Damage
+	// rights are the folder's owner and mode.
+	rights fs.FileInfo
 }
 
 // Damage says what was wrong with a journal that could not be continued.
@@ -57,7 +61,11 @@ func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error)
 	if err := os.MkdirAll(folder, folderMode); err != nil {
 		return nil, nil, fmt.Errorf("create the journal folder: %w", err)
 	}
-	w := &Writer{folder: folder, key: key, limit: segmentSize}
+	rights, err := os.Stat(folder)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open the journal folder: %w", err)
+	}
+	w := &Writer{folder: folder, key: key, limit: segmentSize, rights: rights}
 	known, err := readHead(folder)
 	if err != nil {
 		return nil, nil, err
@@ -68,12 +76,12 @@ func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error)
 	}
 	var damage *Damage
 	if cause != nil {
-		moved := folder + ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		moved := besideFolder(folder)
 		if err := os.Rename(folder, moved); err != nil {
 			return nil, nil, fmt.Errorf("move the damaged journal: %w", err)
 		}
-		if err := os.MkdirAll(folder, folderMode); err != nil {
-			return nil, nil, fmt.Errorf("create the journal folder: %w", err)
+		if err := makeFolder(folder, w.rights); err != nil {
+			return nil, nil, err
 		}
 		damage = &Damage{Moved: moved, Cause: cause}
 		if known.Seq > head.Seq {
@@ -81,13 +89,106 @@ func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error)
 		}
 	}
 	w.head = head
-	if err := w.openSegment(); err != nil {
+	segments, err := listSegments(folder)
+	if err != nil {
+		return nil, nil, err
+	}
+	name := segmentName(head.Seq + 1)
+	if len(segments) > 0 {
+		name = segments[len(segments)-1].name
+	}
+	if err := w.openSegment(name); err != nil {
 		return nil, nil, err
 	}
 	if err := w.publish(); err != nil {
 		return nil, nil, err
 	}
 	return w, damage, nil
+}
+
+func besideFolder(folder string) string {
+	return folder + ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+// makeFolder makes a folder with the owner and the mode the journal had.
+// Whoever could read the journal has to be able to read what comes after it.
+func makeFolder(folder string, rights fs.FileInfo) error {
+	if err := os.MkdirAll(folder, folderMode); err != nil {
+		return fmt.Errorf("create the journal folder: %w", err)
+	}
+	if stat, ok := rights.Sys().(*syscall.Stat_t); ok {
+		if err := os.Chown(folder, int(stat.Uid), int(stat.Gid)); err != nil {
+			return fmt.Errorf("give the journal folder to its readers: %w", err)
+		}
+	}
+	// Changing the owner takes away the bit that new files get the folder's
+	// group by, so the rights come last.
+	if err := os.Chmod(folder, rights.Mode()&(fs.ModePerm|fs.ModeSetgid)); err != nil {
+		return fmt.Errorf("give the journal folder to its readers: %w", err)
+	}
+	return nil
+}
+
+// isInPlace reports whether what was written is still where readers look for
+// it. With root, a file can be replaced or cut while it is open here, and all
+// that is written afterwards would go nowhere.
+func (w *Writer) isInPlace() bool {
+	there, err := os.Stat(w.segment.Name())
+	if err != nil {
+		return false
+	}
+	open, err := w.segment.Stat()
+	return err == nil && os.SameFile(there, open) && there.Size() == w.size
+}
+
+// putBack restores the newest segment after somebody changed it. What the
+// open file still holds is written again if it is whole; otherwise the
+// journal goes on from its end.
+func (w *Writer) putBack() error {
+	name := w.segment.Name()
+	moved := besideFolder(w.folder)
+	for _, folder := range []string{moved, w.folder} {
+		if err := makeFolder(folder, w.rights); err != nil {
+			return err
+		}
+	}
+	content := make([]byte, w.size)
+	_, unread := w.segment.ReadAt(content, 0)
+	if err := os.Rename(name, filepath.Join(moved, filepath.Base(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("move the changed entries: %w", err)
+	}
+	if unread == nil && w.ends(content) {
+		if err := os.WriteFile(name+".new", content, fileMode); err != nil {
+			return fmt.Errorf("write the entries again: %w", err)
+		}
+		if err := os.Rename(name+".new", name); err != nil {
+			return fmt.Errorf("write the entries again: %w", err)
+		}
+	} else {
+		name = segmentName(w.head.Seq + 1)
+	}
+	w.damage = &Damage{Moved: moved, Cause: errors.New("the newest entries were replaced while they were in use")}
+	return w.openSegment(filepath.Base(name))
+}
+
+// ends reports whether a segment's content leads to the journal's end.
+func (w *Writer) ends(content []byte) bool {
+	line := content[bytes.LastIndexByte(bytes.TrimSuffix(content, []byte{'\n'}), '\n')+1:]
+	signed, err := parseLine(line)
+	if err != nil {
+		return false
+	}
+	entry, err := Open(identity.OfPrivate(w.key), signed)
+	return err == nil && entry.Seq == w.head.Seq && signed.Hash() == w.head.Hash
+}
+
+// TakeDamage returns what happened to the journal since it was opened, once.
+func (w *Writer) TakeDamage() *Damage {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	damage := w.damage
+	w.damage = nil
+	return damage
 }
 
 // recover checks the newest segment and returns the end of the journal.
@@ -177,8 +278,13 @@ func (w *Writer) Append(at time.Time, bodies ...json.RawMessage) ([]Signed, erro
 	if len(bodies) == 0 {
 		return nil, nil
 	}
+	if !w.isInPlace() {
+		if err := w.putBack(); err != nil {
+			return nil, err
+		}
+	}
 	if w.size >= w.limit {
-		if err := w.openSegment(); err != nil {
+		if err := w.openSegment(segmentName(w.head.Seq + 1)); err != nil {
 			return nil, err
 		}
 	}
@@ -243,17 +349,9 @@ func (w *Writer) publish() error {
 	return nil
 }
 
-// openSegment starts a segment at the next entry, or continues it.
-func (w *Writer) openSegment() error {
-	segments, err := listSegments(w.folder)
-	if err != nil {
-		return err
-	}
-	name := segmentName(w.head.Seq + 1)
-	if len(segments) > 0 && w.segment == nil {
-		name = segments[len(segments)-1].name
-	}
-	file, err := os.OpenFile(filepath.Join(w.folder, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, fileMode)
+// openSegment starts a segment, or continues it.
+func (w *Writer) openSegment(name string) error {
+	file, err := os.OpenFile(filepath.Join(w.folder, name), os.O_CREATE|os.O_RDWR|os.O_APPEND, fileMode)
 	if err != nil {
 		return fmt.Errorf("open a journal segment: %w", err)
 	}

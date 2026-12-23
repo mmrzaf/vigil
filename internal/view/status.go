@@ -19,6 +19,11 @@ type Heard struct {
 	Stopping bool      `json:"stopping,omitempty"`
 	Linked   bool      `json:"linked"`
 	Error    string    `json:"error,omitempty"`
+	// Missing counts the entries the host says it wrote and does not show.
+	Missing uint64 `json:"missing,omitempty"`
+	// Off is how far the host's clock is from this machine's. It is only known
+	// for a host with a link of its own.
+	Off time.Duration `json:"off,omitempty"`
 }
 
 // NodeStatus is what a running node notes.

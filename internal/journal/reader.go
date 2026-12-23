@@ -28,6 +28,17 @@ func OpenReader(folder string, after uint64) *Reader { return &Reader{folder: fo
 // reader has caught up. After old entries were removed it goes on with the
 // first that is left.
 func (r *Reader) Next(limit int) ([]Signed, error) {
+	found, err := r.next(limit)
+	if err != nil && r.file != nil {
+		// Somebody may have changed the file. The writer puts it right, and
+		// the next try finds it again.
+		r.file.Close()
+		r.file = nil
+	}
+	return found, err
+}
+
+func (r *Reader) next(limit int) ([]Signed, error) {
 	head, err := readHead(r.folder)
 	if err != nil {
 		return nil, err
@@ -93,11 +104,22 @@ func (r *Reader) open() error {
 	return r.use(pick.name)
 }
 
-// advance moves to the segment after the current one, if there is one.
+// advance moves to the segment after the current one, if there is one, or to
+// the file that took the current one's place.
 func (r *Reader) advance() (bool, error) {
 	segments, err := listSegments(r.folder)
 	if err != nil {
 		return false, err
+	}
+	there, err := os.Stat(filepath.Join(r.folder, r.name))
+	if err == nil {
+		open, err := r.file.Stat()
+		if err != nil {
+			return false, fmt.Errorf("read the journal: %w", err)
+		}
+		if !os.SameFile(there, open) {
+			return true, r.use(r.name)
+		}
 	}
 	for _, s := range segments {
 		if s.name > r.name {

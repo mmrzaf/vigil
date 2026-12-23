@@ -188,7 +188,17 @@ type silence struct {
 	since     time.Time
 	stopped   bool
 	reachable bool
-	back      time.Time
+	// hides is set for a host that gives signs of life and does not show
+	// what happened on it.
+	hides bool
+	back  time.Time
+}
+
+// missing is what a host says it wrote and does not show.
+type missing struct {
+	// reached is how far this node got, and since when it gets no further.
+	reached uint64
+	since   time.Time
 }
 
 const (
@@ -200,8 +210,32 @@ const (
 	backFor = time.Hour
 )
 
+// isHiding reports whether a host has long said that its journal goes on
+// further than anyone gets to see.
+func (n *Node) isHiding(ctx context.Context, name string, sensor identity.ID) (bool, error) {
+	posted, ok := n.board.Latest(sensor)
+	if !ok {
+		return false, nil
+	}
+	head, err := n.Store.Head(ctx, sensor)
+	if err != nil {
+		return false, err
+	}
+	if head.Seq >= posted.Statement.Head.Seq {
+		delete(n.behind, name)
+		return false, nil
+	}
+	// Copying a long journal for the first time takes a while and moves on.
+	stuck, known := n.behind[name]
+	if !known || head.Seq > stuck.reached {
+		stuck = missing{reached: head.Seq, since: n.Now()}
+		n.behind[name] = stuck
+	}
+	return n.Now().Sub(stuck.since) >= quietAfter, nil
+}
+
 // listen notices hosts that went silent, and those that came back.
-func (n *Node) listen() {
+func (n *Node) listen(ctx context.Context) error {
 	now := n.Now()
 	isolated := n.isIsolated()
 	for name, host := range n.Book().Hosts {
@@ -214,7 +248,11 @@ func (n *Node) listen() {
 			limit = stoppedAfter
 		}
 		quiet := n.silences[name]
-		if now.Sub(heard) < limit {
+		hides, err := n.isHiding(ctx, name, host.Sensor)
+		if err != nil {
+			return err
+		}
+		if now.Sub(heard) < limit && !hides {
 			if quiet != nil && quiet.back.IsZero() {
 				quiet.back = now
 			}
@@ -229,17 +267,22 @@ func (n *Node) listen() {
 		}
 		if quiet == nil || !quiet.back.IsZero() {
 			quiet = &silence{since: heard}
+			if hides {
+				quiet.since = n.behind[name].since
+			}
 			n.silences[name] = quiet
 			// What was said about an earlier silence is over.
 			delete(n.records, silenceKey(name))
 		}
-		quiet.stopped, quiet.reachable = stopping, host.Node == n.id || n.isUp(name)
+		quiet.stopped, quiet.reachable = stopping && !hides, host.Node == n.id || n.isUp(name)
+		quiet.hides = hides && now.Sub(heard) < limit
 	}
 	for name := range n.silences {
 		if n.Book().Hosts[name] == nil {
 			delete(n.silences, name)
 		}
 	}
+	return nil
 }
 
 // isIsolated reports whether a laptop has no link at all. A laptop goes to
@@ -269,7 +312,7 @@ func silenceKey(host string) string { return "silent/" + host }
 func (n *Node) aboutSilence(host string, quiet *silence) subject {
 	s := subject{Subject: pager.Subject{
 		Key: silenceKey(host), Host: host, Level: judge.Page, Alarms: []string{"silent"}, Last: n.Now(),
-		Text: story.SilenceText(host, quiet.since, quiet.stopped, quiet.reachable, n.Config.Zone),
+		Text: story.Silence{Since: quiet.since, Stopped: quiet.stopped, Reachable: quiet.reachable, Hides: quiet.hides}.Text(host, n.Config.Zone),
 	}}
 	if quiet.stopped {
 		s.Level, s.Alarms = judge.Notice, nil

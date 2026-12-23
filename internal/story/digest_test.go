@@ -56,7 +56,7 @@ web-1 is rehearsing. 2 things need your word: vigil arm web-1`
 
 func TestSilence(t *testing.T) {
 	at := time.Date(2026, 5, 4, 3, 12, 0, 0, time.UTC)
-	if got := SilenceText("web-1", at, false, true, time.UTC); got != "🔴 web-1 · Vigil was silenced\nThe server is up, but its sensor has said nothing since 03:12, and it did not say goodbye.\nOn the host: systemctl status vigil-sensor" {
+	if got := (Silence{Since: at, Reachable: true}).Text("web-1", time.UTC); got != "🔴 web-1 · Vigil was silenced\nThe server is up, but its sensor has said nothing since 03:12, and it did not say goodbye.\nOn the host: systemctl status vigil-sensor" {
 		t.Error(got)
 	}
 	if got := BackText("web-1", at, at.Add(20*time.Minute), time.UTC); got != "✅ web-1 · Back\nIt was silent from 03:12 to 03:32." {

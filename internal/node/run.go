@@ -135,6 +135,12 @@ func (n *Node) noteStatus(ctx context.Context) error {
 		heard := view.Heard{Linked: links[name].Up || host.Node == n.id, Error: links[name].Error}
 		if posted, ok := n.board.Latest(host.Sensor); ok {
 			heard.At, heard.Stopping = posted.Arrived, posted.Statement.Stopping
+			if heard.Linked {
+				heard.Off = posted.Arrived.Sub(posted.Statement.At)
+			}
+			if stuck, behind := n.behind[name]; behind && n.Now().Sub(stuck.since) >= quietAfter {
+				heard.Missing = posted.Statement.Head.Seq - stuck.reached
+			}
 		}
 		status.Hosts[name] = heard
 	}

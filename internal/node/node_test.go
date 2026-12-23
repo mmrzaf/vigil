@@ -394,6 +394,26 @@ func TestASensorThatWasSilenced(t *testing.T) {
 	f.expect("web-1 loud: ✅ web-1 · Back", "web-1 loud: 🔴 web-1 · Vigil was silenced")
 }
 
+// The sensor gives signs of life, and what it writes reaches nobody.
+func TestAHostThatHidesItsJournal(t *testing.T) {
+	t.Parallel()
+	f := newFleet(t, "web-1", "db-1")
+	f.live(time.Minute)
+	m := f.member("web-1")
+	body, err := intruder.Encode()
+	f.must(err)
+	hidden, err := m.facts.Append(f.now, body)
+	f.must(err)
+	f.live(time.Minute)
+	f.expect()
+	f.live(3 * time.Minute)
+	f.expect("web-1 loud: 🔴 web-1 · Something is missing")
+	_, err = m.node.Store.Take(context.Background(), identity.OfPrivate(m.sensor), hidden, false)
+	f.must(err)
+	f.live(time.Minute)
+	f.expect("web-1 loud: ✅ web-1 · Back", "web-1 loud: 🔴 web-1 · A stranger logged in")
+}
+
 func TestAServerThatWentAway(t *testing.T) {
 	t.Parallel()
 	f := newFleet(t, "web-1", "db-1", "laptop")

@@ -146,6 +146,115 @@ func TestPruningEverythingKeepsTheSegmentInUse(t *testing.T) {
 	}
 }
 
+// Someone with root can change the file while it is being written. Nothing may
+// be lost on the way to those who copy it, and it has to be noticed.
+func TestTheNewestEntriesAreReplacedWhileInUse(t *testing.T) {
+	t.Parallel()
+	for name, meddle := range map[string]func(string) error{
+		"a line taken out": func(path string) error {
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			_, rest, _ := strings.Cut(string(content), "\n")
+			return errors.Join(os.WriteFile(path+".x", []byte(rest), fileMode), os.Rename(path+".x", path))
+		},
+		"the file removed":   os.Remove,
+		"the folder removed": func(path string) error { return os.RemoveAll(filepath.Dir(path)) },
+		"cut short":          func(path string) error { return os.Truncate(path, 10) },
+		"something added": func(path string) error {
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(path, append(content, "more"...), fileMode)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			folder, key := filepath.Join(t.TempDir(), "journal"), testKey(t)
+			if err := os.Mkdir(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(folder, 0o750|os.ModeSetgid); err != nil {
+				t.Fatal(err)
+			}
+			w := open(t, folder, key)
+			if _, err := w.Append(start, body(1), body(2), body(3)); err != nil {
+				t.Fatal(err)
+			}
+			r := OpenReader(folder, 0)
+			defer r.Close()
+			copied, err := r.Next(10)
+			if err != nil || len(copied) != 3 {
+				t.Fatalf("copied %d, %v", len(copied), err)
+			}
+			if err := meddle(filepath.Join(folder, segmentName(1))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Append(start, body(4)); err != nil {
+				t.Fatal(err)
+			}
+			damage := w.TakeDamage()
+			if damage == nil {
+				t.Fatal("nobody noticed")
+			}
+			if w.TakeDamage() != nil {
+				t.Error("the same damage is told twice")
+			}
+			for _, name := range []string{folder, damage.Moved} {
+				if info, err := os.Stat(name); err != nil || info.Mode().Perm() != 0o750 || info.Mode()&os.ModeSetgid == 0 {
+					t.Errorf("the rights of %s are %v, %v", name, info.Mode(), err)
+				}
+			}
+			if _, err := w.Append(start, body(5)); err != nil {
+				t.Fatal(err)
+			}
+			if w.TakeDamage() != nil {
+				t.Error("repaired damage was found again")
+			}
+			// A reader that was there before goes on, whatever it held open.
+			for range 3 {
+				more, err := r.Next(10)
+				if err == nil {
+					copied = append(copied, more...)
+				}
+			}
+			if head := follow(t, idOf(key), copied); head != w.Head() {
+				t.Errorf("the copy ends at %d of %d", head.Seq, w.Head().Seq)
+			}
+			w.Close()
+			if again := open(t, folder, key); again.Head().Seq != 5 {
+				t.Errorf("opened again at %d", again.Head().Seq)
+			}
+		})
+	}
+}
+
+func TestDamagedFilesLeaveTheFolderReadable(t *testing.T) {
+	t.Parallel()
+	folder, key := filepath.Join(t.TempDir(), "journal"), testKey(t)
+	w := open(t, folder, key)
+	if _, err := w.Append(start, body(1), body(2)); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if err := os.Chmod(folder, 0o750|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, segmentName(1)), []byte("nonsense\nand more\n"), fileMode); err != nil {
+		t.Fatal(err)
+	}
+	again, damage, err := OpenWriter(folder, key)
+	if err != nil || damage == nil {
+		t.Fatalf("damage is %v, %v", damage, err)
+	}
+	defer again.Close()
+	if info, err := os.Stat(folder); err != nil || info.Mode()&os.ModeSetgid == 0 || info.Mode().Perm() != 0o750 {
+		t.Errorf("the new folder has other rights: %v, %v", info.Mode(), err)
+	}
+}
+
 // A power cut can leave any part of the last write on disk. What was
 // acknowledged before it must survive, and the chain must go on.
 func TestSurvivesAPowerCutAtEveryByte(t *testing.T) {

@@ -168,14 +168,27 @@ func sortedKeys(m map[string]int) []string {
 	return keys
 }
 
-// SilenceText is the message about a host nobody hears from. reachable is set
-// when its node still answers, so that only the sensor can have stopped.
-func SilenceText(host string, since time.Time, stopped, reachable bool, zone *time.Location) string {
-	at := since.In(zone).Format("15:04")
+// Silence is a host nobody hears from.
+type Silence struct {
+	Since time.Time
+	// Stopped is set when its sensor said goodbye.
+	Stopped bool
+	// Reachable is set when its node still answers, so that only the sensor
+	// can have stopped.
+	Reachable bool
+	// Hides is set when it gives signs of life and its journal cannot be read.
+	Hides bool
+}
+
+// Text is the message about it.
+func (s Silence) Text(host string, zone *time.Location) string {
+	at := s.Since.In(zone).Format("15:04")
 	switch {
-	case stopped:
+	case s.Hides:
+		return fmt.Sprintf("🔴 %s · Something is missing\nThe sensor runs, but since %s nobody can read what it writes down. Something may be happening there that you are not told about.\nOn the host: journalctl -u vigil-node", host, at)
+	case s.Stopped:
 		return fmt.Sprintf("🟠 %s · Vigil is switched off\nIt was stopped at %s and has not come back. The rules no longer refuse anything.\nOn the host: systemctl status vigil-sensor", host, at)
-	case reachable:
+	case s.Reachable:
 		return fmt.Sprintf("🔴 %s · Vigil was silenced\nThe server is up, but its sensor has said nothing since %s, and it did not say goodbye.\nOn the host: systemctl status vigil-sensor", host, at)
 	}
 	return fmt.Sprintf("🔴 %s · No sign of life\nNothing has been heard since %s. The server is down, or the connection to it is.", host, at)

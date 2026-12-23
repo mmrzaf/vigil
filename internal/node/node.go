@@ -55,6 +55,7 @@ type Node struct {
 	nodePositions map[identity.ID]uint64
 	digests       map[string]bool
 	silences      map[string]*silence
+	behind        map[string]missing
 	proven        map[identity.ID]bool
 	noted         time.Time
 	digestDay     string
@@ -97,6 +98,7 @@ func New(ctx context.Context, options Options) (*Node, error) {
 	n := &Node{
 		Options: options, id: identity.OfPrivate(options.Key), journal: writer, board: link.NewBoard(), started: options.Now(),
 		receipts: map[string][]pager.Receipt{}, records: map[string]*pager.Record{}, digests: map[string]bool{}, silences: map[string]*silence{},
+		behind:        map[string]missing{},
 		nodePositions: map[identity.ID]uint64{}, proven: map[identity.ID]bool{},
 		book: answer.NewBook(), changed: make(chan struct{}), links: map[string]LinkState{},
 	}
@@ -156,7 +158,9 @@ func (n *Node) Think(ctx context.Context) error {
 	if err := n.tellForks(ctx); err != nil {
 		return err
 	}
-	n.listen()
+	if err := n.listen(ctx); err != nil {
+		return err
+	}
 	if err := n.tell(ctx); err != nil {
 		return err
 	}
