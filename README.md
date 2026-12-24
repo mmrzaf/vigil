@@ -28,7 +28,12 @@ Before a release, Vigil is attacked on a disposable Debian machine and put to or
 
 | What | Result |
 | --- | --- |
-@SCORES@
+| Attacks on an armed server that failed | 19 of 20 |
+| The same attacks that the owner was told of, armed and rehearsing | 20 and 19 of 20 |
+| Ordinary work that succeeded without a false alarm, armed and rehearsing | 17 and 17 of 17 |
+| Ways for root in a service to get a trusted process to act, closed | 46 of 46 |
+| The owner's responses, sabotage of Vigil, and upgrades | 15 of 15 |
+| Cost: a build, an idle core, memory | 0.32 % slower, 0.29 %, 57 MB |
 
 What it cannot do is listed as carefully: [limits](docs/threat-model.md#limits).
 

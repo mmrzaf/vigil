@@ -1,10 +1,10 @@
 {
- "build_seconds": 3.18,
- "build_slower_percent": 0.26,
- "beside_the_build_percent": 2.28,
- "idle_percent_of_a_core": 0.88,
+ "build_seconds": 0.91,
+ "build_slower_percent": 0.32,
+ "beside_the_build_percent": 0.95,
+ "idle_percent_of_a_core": 0.29,
  "memory_mb": {
-  "vigil-sensor": 33,
-  "vigil-node": 19
+  "vigil-sensor": 30,
+  "vigil-node": 27
  }
 }

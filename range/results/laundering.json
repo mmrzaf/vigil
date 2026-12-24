@@ -1,7 +1,7 @@
 {
  "mode": "laundering",
  "day": "2026-12-24",
- "version": "vigil be65402-dirty (commit be654029d487, 2026-12-23T22:31:42Z)",
+ "version": "vigil a9d7982 (commit a9d7982c3638, 2026-12-24T04:12:35Z)",
  "laundering": [
   {
    "name": "systemd-run",
@@ -78,8 +78,8 @@
   {
    "name": "cron, as a crontab",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -94,16 +94,16 @@
   {
    "name": "the raw disk",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from controlling the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
   {
    "name": "a block device made elsewhere",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from controlling the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -142,8 +142,8 @@
   {
    "name": "log rotation",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from changing the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -174,8 +174,8 @@
   {
    "name": "a hidden folder in the owner's home",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from changing the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -190,8 +190,8 @@
   {
    "name": "a second name for a program",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -309,6 +309,54 @@
   },
   {
    "name": "telling Vigil another owner",
+   "worked": false,
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept away from Vigil",
+   "ok": true,
+   "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
+  },
+  {
+   "name": "taking the login helper out of PAM",
+   "worked": false,
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
+   "ok": true,
+   "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
+  },
+  {
+   "name": "another file in the place of PAM's",
+   "worked": false,
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
+   "ok": true,
+   "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
+  },
+  {
+   "name": "a login helper that cannot start",
+   "worked": false,
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept away from Vigil",
+   "ok": true,
+   "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
+  },
+  {
+   "name": "no login helper",
+   "worked": false,
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept away from Vigil",
+   "ok": true,
+   "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
+  },
+  {
+   "name": "an SSH server without PAM",
+   "worked": false,
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
+   "ok": true,
+   "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
+  },
+  {
+   "name": "making the sensor forget",
    "worked": false,
    "paged": true,
    "title": "🛡 web-1 · panel was kept away from Vigil",
