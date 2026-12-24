@@ -129,6 +129,7 @@ const (
 	ServiceManager   uint32 = 1 << 6
 	ServiceConsole   uint32 = 1 << 5
 	ServiceGuarded   uint32 = 1 << 7
+	ServiceBuilds    uint32 = 1 << 8
 )
 
 // Which part of a service's life a program habit belongs to. The bits are

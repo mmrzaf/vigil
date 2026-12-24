@@ -33,6 +33,7 @@ func TestClassify(t *testing.T) {
 		"/system.slice/docker-" + id + ".scope":               {Kind: Container, Name: id},
 		"/system.slice/docker-" + id + ".scope/inner":         {Kind: Container, Name: id},
 		"/docker/" + id: {Kind: Container, Name: id},
+		"/system.slice/system.slice:docker:5lkbtsmnb292pasklgeqbf05j":       {Kind: Container, Name: "5lkbtsmnb292pasklgeqbf05j"},
 		"/user.slice/user-1000.slice/session-5.scope":                       {Kind: Session, Name: "5", User: "1000"},
 		"/user.slice/user-0.slice/session-c1.scope":                         {Kind: Session, Name: "c1", User: "0"},
 		"/user.slice/user-1000.slice/user@1000.service/app.slice/x.service": {Kind: UserUnit, Name: "x", User: "1000"},

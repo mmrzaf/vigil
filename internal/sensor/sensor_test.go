@@ -1536,3 +1536,19 @@ func TestAnOldNumberDoesNotAccuseAnyone(t *testing.T) {
 		}
 	}
 }
+
+// Docker does not list the containers of a build. What they run is new by its
+// nature, and what they fetch comes from anywhere.
+func TestAnImageBuildMayRunAnything(t *testing.T) {
+	w := newWorld(t)
+	step := w.group("system.slice/system.slice:docker:5lkbtsmnb292pasklgeqbf05j")
+	foreign := w.group("system.slice/cri-containerd-" + strings.Repeat("0a1b2c3d", 8) + ".scope")
+	w.start()
+	const free = kernel.ServiceBuilds | kernel.ServiceGoesOut
+	if got := w.kernel.services[step].Flags; got&free != free || got&kernel.ServiceContainer == 0 || got&kernel.ServiceTrusted != 0 {
+		t.Errorf("a step of a build has the flags %b", got)
+	}
+	if got := w.kernel.services[foreign].Flags; got&free != 0 || got&kernel.ServiceContainer == 0 {
+		t.Errorf("a container of another runtime has the flags %b", got)
+	}
+}

@@ -94,11 +94,14 @@ func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 		r.flags |= kernel.ServiceContainer
 		container, err := s.Docker.Inspect(ctx, group.Name)
 		if err != nil {
-			// Docker does not list the containers it builds images in.
-			r.name = "image build"
-			if !errors.Is(err, docker.ErrGone) {
-				r.name = "container " + group.Name[:12]
+			r.name = "container " + group.Name[:12]
+			switch {
+			case !errors.Is(err, docker.ErrGone):
 				s.try("look at a container", err)
+			case strings.Contains(group.Path, "docker"):
+				// Docker does not list the containers it builds images in.
+				r.name = "image build"
+				r.flags |= kernel.ServiceBuilds | kernel.ServiceGoesOut
 			}
 			break
 		}

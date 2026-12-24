@@ -45,6 +45,10 @@ type Group struct {
 
 var (
 	container = regexp.MustCompile(`(?:^|/)(?:docker-|cri-containerd-|libpod-)?([0-9a-f]{64})(?:\.scope)?(?:/|$)`)
+	// build is a step of an image build. BuildKit writes the group the way
+	// systemd takes it, slice:prefix:name, also where nobody translates it, and
+	// its IDs are not Docker's.
+	build = regexp.MustCompile(`(?:^|/)[^/:]+:docker:([0-9a-z]{20,})(?:/|$)`)
 	// cutContainer is a container's group with the end of its name missing.
 	cutContainer = regexp.MustCompile(`^(?:docker-|cri-containerd-|libpod-)([0-9a-f]{12,})`)
 	session      = regexp.MustCompile(`/user-(\d+)\.slice/session-([^/]+)\.scope`)
@@ -57,6 +61,10 @@ var (
 func Classify(name string) Group {
 	g := Group{Path: name}
 	if m := container.FindStringSubmatch(name); m != nil {
+		g.Kind, g.Name = Container, m[1]
+		return g
+	}
+	if m := build.FindStringSubmatch(name); m != nil {
 		g.Kind, g.Name = Container, m[1]
 		return g
 	}

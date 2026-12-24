@@ -899,7 +899,10 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 			rule = RULE_SHELL;
 	}
 
-	if (rule != RULE_SHELL && !(reasons & ~allowed))
+	// Every program of a build is new. A shell that somebody is wired to is no
+	// part of one.
+	if (rule != RULE_SHELL &&
+	    (!(reasons & ~allowed) || (service && (service->flags & SERVICE_BUILDS))))
 		return 0;
 	// What the runtime puts into a container on request was asked for by
 	// whoever may talk to the runtime. The sensor reports it with its asker.

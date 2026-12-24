@@ -117,6 +117,8 @@ enum service_flags {
 	SERVICE_MANAGER = 1 << 6,
 	// Vigil's node: no other service may signal it or look into it.
 	SERVICE_GUARDED = 1 << 7,
+	// An image being built: it runs what it has just fetched or made.
+	SERVICE_BUILDS = 1 << 8,
 };
 
 // Powers beyond the capability numbers, kept in the same bit set.

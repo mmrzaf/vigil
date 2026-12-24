@@ -68,6 +68,7 @@ The weakness of any label is a trusted process that does what a restricted one a
 - An attack that stays inside a service, such as reading its own database or changing its own files, is not refused.
 - **Whatever the owner runs acts as the owner.** A program, `Makefile` or script in a folder that a service can write to, run by the owner by hand, does what the service put into it. The same goes for a scheduled job that starts an interpreter with a script as its argument, `sh /srv/app/job.sh`: Vigil remembers programs, not arguments.
 - A service that opens no port of its own is starting up for its first minute, and what it does while it starts is not refused then.
+- An image build may run any program and talk to anybody. A malicious package in it acts there, and in the image that comes out of it.
 - For an hour after a deploy, new programs that are part of the new image are recorded and not refused.
 - Moves to other machines on a private network are not refused for services. Only going out to public addresses is.
 - Programs in an owner's session that opened their sockets before Vigil came are found when the sensor next looks, at the latest ten minutes after it starts.

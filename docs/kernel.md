@@ -63,6 +63,8 @@ For an hour after a service is new or has a new image, ordinary news is recorded
 
 A control group the sensor has not looked at yet was made a moment ago by systemd or a runtime. What it does is recorded only, and what they do inside it while they still prepare it is not the service's and is left out.
 
+A step of an image build runs what it has just fetched or made, so the rules `program` and `outbound` do not hold it. The others do. It is recognised by its control group, which only Docker makes, and by Docker not listing it.
+
 ## Refusing safely
 
 A rule refuses only when it is armed **and** the sensor has given a sign of life in the last 60 seconds. An orderly stop takes the sign of life back at once. If the sensor stalls or is removed, every rule lets everything through. This is deliberate: a tool that can take a server down is worse than the problem it solves.
