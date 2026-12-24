@@ -92,8 +92,8 @@ func (h Host) PackagesBusy() bool {
 	return err == nil && len(updates) > 0
 }
 
-// listed calls visit with every file a package's list names. Lists of files
-// that were moved from /bin to /usr/bin still use the old name.
+// listed calls visit with every file a package's list names, as the list
+// writes it: some files in /usr/bin are still listed under /bin.
 func (h Host) listed(visit func(pkg, name string)) error {
 	lists, err := filepath.Glob(h.at(dpkg + "/info/*.list"))
 	if err != nil {
@@ -106,7 +106,7 @@ func (h Host) listed(visit func(pkg, name string)) error {
 		}
 		pkg := strings.TrimSuffix(filepath.Base(list), ".list")
 		for line := range strings.Lines(string(content)) {
-			visit(pkg, RealName(strings.TrimRight(line, "\n")))
+			visit(pkg, strings.TrimRight(line, "\n"))
 		}
 	}
 	return nil
@@ -130,30 +130,32 @@ func (h Host) PackageOf(names []string) (map[string]string, error) {
 	}
 	owners := map[string]string{}
 	err := h.listed(func(pkg, name string) {
-		if wanted[name] {
+		if name = RealName(name); wanted[name] {
 			owners[name] = pkg
 		}
 	})
 	return owners, err
 }
 
-func (h Host) packageSums() (map[string]string, error) {
+// summed calls visit with the digest of every file a package delivered, by the
+// name the package's list writes.
+func (h Host) summed(visit func(pkg, name, sum string)) error {
 	lists, err := filepath.Glob(h.at(dpkg + "/info/*.md5sums"))
 	if err != nil {
-		return nil, fmt.Errorf("find the packages' digests: %w", err)
+		return fmt.Errorf("find the packages' digests: %w", err)
 	}
-	sums := map[string]string{}
 	for _, list := range lists {
 		content, err := os.ReadFile(list)
 		if err != nil {
-			return nil, fmt.Errorf("read a package's digests: %w", err)
+			return fmt.Errorf("read a package's digests: %w", err)
 		}
+		pkg := strings.TrimSuffix(filepath.Base(list), ".md5sums")
 		for line := range strings.Lines(string(content)) {
 			sum, name, ok := strings.Cut(strings.TrimRight(line, "\n"), "  ")
 			if ok {
-				sums[RealName("/"+name)] = sum
+				visit(pkg, "/"+name, sum)
 			}
 		}
 	}
-	return sums, nil
+	return nil
 }

@@ -94,7 +94,7 @@ func (v *View) Proof(ctx context.Context, host string, id uint64) (*Proof, error
 			switch {
 			case f.Doubt == fact.Replaced:
 				proof.Stale = append(proof.Stale, found)
-			case f.Digest != "" && vouched[f.Path] == f.Digest:
+			case found.state() != "" && vouched[f.Path] == found.state():
 				found.Vouched = true
 				proof.Explained = append(proof.Explained, found)
 			case found.By != nil && isGood(*found.By) && changed[f.Path].digest == f.Digest:
@@ -129,8 +129,17 @@ func (f Finding) IsGrave() bool {
 	return false
 }
 
+// state is what the owner vouches for: what the file holds, or that it is
+// gone. It is empty when neither is known.
+func (f Finding) state() string {
+	if f.Doubt == fact.Missing {
+		return fact.MissingDigest
+	}
+	return f.Digest
+}
+
 // Vouch returns the answers that take what a proof could not explain as it
-// is. Only what has a digest can be vouched for.
+// is.
 func (p *Proof) Vouch(host string) []answer.Answer {
 	const inOne = 150
 	var answers []answer.Answer
@@ -142,10 +151,11 @@ func (p *Proof) Vouch(host string) []answer.Answer {
 		}
 	}
 	for _, f := range p.Unexplained {
-		if f.Digest == "" {
+		state := f.state()
+		if state == "" {
 			continue
 		}
-		files[f.Path] = f.Digest
+		files[f.Path] = state
 		if len(files) == inOne {
 			flush()
 		}

@@ -357,8 +357,14 @@ func TestProve(t *testing.T) {
 		dpkg + "/info/tools.md5sums": sum("good") + "  bin/good\n" + sum("original") + "  usr/bin/changed\n" + sum("gone") + "  usr/bin/gone\n" +
 			sum("theirs") + "  usr/bin/sh\n" + sum("doc") + "  usr/share/doc/tools\n",
 		dpkg + "/info/shell.list": "/usr/bin/other\n",
-		dpkg + "/diversions":      "/bin/sh\n/usr/bin/sh.distrib\nshell\n",
-		"/var/lib/ucf/hashfile":   sum("from the template") + "  /etc/ssh/sshd_config\n",
+		// The last two are how Debian guards libraries that moved to /usr. They
+		// are about another name, or about the package's own file.
+		dpkg + "/diversions": "/usr/bin/sh\n/usr/bin/sh.distrib\nshell\n/lib/x86_64-linux-gnu/libold.so\n/lib/x86_64-linux-gnu/libold.so.usr-is-merged\nlibs\n" +
+			"/usr/lib/x86_64-linux-gnu/libown.so\n/usr/lib/x86_64-linux-gnu/libown.so.aside\nlibs\n",
+		dpkg + "/info/libs:amd64.list":        "/usr/lib/x86_64-linux-gnu/libold.so\n/usr/lib/x86_64-linux-gnu/libown.so\n",
+		dpkg + "/info/libs:amd64.md5sums":     sum("old") + "  usr/lib/x86_64-linux-gnu/libold.so\n" + sum("own") + "  usr/lib/x86_64-linux-gnu/libown.so\n",
+		"/usr/lib/x86_64-linux-gnu/libold.so": "old", "/usr/lib/x86_64-linux-gnu/libown.so": "own",
+		"/var/lib/ucf/hashfile": sum("from the template") + "  /etc/ssh/sshd_config\n",
 		dpkg + "/status": "Package: tools\nStatus: install ok installed\nVersion: 1.2\nArchitecture: amd64\nConffiles:\n" +
 			" /etc/cron.d/kept " + sum("as delivered") + "\n /etc/cron.d/edited " + sum("as delivered") + "\nDescription: tools\n\n",
 	})
@@ -380,7 +386,7 @@ func TestProve(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("found %v, want %v", got, want)
 	}
-	if proof.Files != 11 || proof.Matching != 5 {
+	if proof.Files != 13 || proof.Matching != 7 {
 		t.Errorf("%d files, %d of them match", proof.Files, proof.Matching)
 	}
 
@@ -388,12 +394,12 @@ func TestProve(t *testing.T) {
 		s := sha256.Sum256([]byte(text))
 		return base64.RawStdEncoding.EncodeToString(s[:16])
 	}
-	if len(proof.Contents) != 1 {
+	if len(proof.Contents) != 2 || proof.Contents[0].Package != "libs:amd64" || proof.Contents[0].Digests != digest("old")+digest("own") {
 		t.Fatalf("contents are %+v", proof.Contents)
 	}
 	// In the order of the paths: changed, gone, good, sh.distrib.
 	held := digest("evil") + fact.MissingDigest + digest("good") + digest("theirs")
-	if c := proof.Contents[0]; c.Package != "tools" || c.Version != "1.2" || c.Digests != held {
+	if c := proof.Contents[1]; c.Package != "tools" || c.Version != "1.2" || c.Digests != held {
 		t.Errorf("contents are %+v", c)
 	}
 	if len(digest("")) != fact.DigestLength || len(fact.MissingDigest) != fact.DigestLength {

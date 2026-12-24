@@ -213,6 +213,7 @@ func TestAProofIsExplainedByTheJournal(t *testing.T) {
 		found("/usr/local/bin/old", fact.NoPackage, "old", ""),
 		found("/usr/local/bin/kept", fact.NoPackage, "kept", ""),
 		found("/usr/bin/ls", fact.Differs, "bad", ""),
+		found("/usr/bin/gone", fact.Missing, "", ""),
 		found("/usr/sbin/nginx", fact.Replaced, "", "nginx"),
 	}}}
 	d.happens(first)
@@ -235,7 +236,7 @@ func TestAProofIsExplainedByTheJournal(t *testing.T) {
 		return strings.Join(all, " ")
 	}
 	// What looks like a break-in comes first, then by path.
-	if got := names(proof.Unexplained); got != "ls dropped old swapped" {
+	if got := names(proof.Unexplained); got != "gone ls dropped old swapped" {
 		t.Errorf("unexplained: %s", got)
 	}
 	if got := names(proof.Explained); got != "backup kept" {

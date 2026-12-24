@@ -67,30 +67,27 @@ func madeBy(name string) string {
 // everything the packages delivered, for a comparison with the packages
 // themselves on a machine the intruder does not hold.
 func (h Host) Prove(ctx context.Context, contents bool) (fact.Proof, error) {
-	owner := map[string]string{}
-	if err := h.listed(func(pkg, name string) { owner[name] = pkg }); err != nil {
-		return fact.Proof{}, err
-	}
-	sums, err := h.packageSums()
-	if err != nil {
-		return fact.Proof{}, err
-	}
-	settings, err := h.packageSettings()
-	if err != nil {
-		return fact.Proof{}, err
-	}
 	moved, err := h.diversions()
 	if err != nil {
 		return fact.Proof{}, err
 	}
 	// delivered has the path a package gave a file that was moved.
-	delivered := map[string]string{}
-	for from, d := range moved {
-		if owner[from] != d.by && sums[from] != "" {
-			owner[d.to], sums[d.to], delivered[d.to] = owner[from], sums[from], from
-			delete(owner, from)
-			delete(sums, from)
+	owner, sums, delivered := map[string]string{}, map[string]string{}, map[string]string{}
+	if err := h.listed(func(pkg, name string) { owner[moved.place(pkg, name)] = pkg }); err != nil {
+		return fact.Proof{}, err
+	}
+	if err := h.summed(func(pkg, name, sum string) {
+		place := moved.place(pkg, name)
+		sums[place] = sum
+		if place != RealName(name) {
+			delivered[place] = RealName(name)
 		}
+	}); err != nil {
+		return fact.Proof{}, err
+	}
+	settings, err := h.packageSettings()
+	if err != nil {
+		return fact.Proof{}, err
 	}
 
 	var proof fact.Proof
@@ -253,9 +250,21 @@ func (h Host) packageSettings() (map[string]string, error) {
 
 type diversion struct{ to, by string }
 
-// diversions returns the files that one package moved out of its way for
-// another.
-func (h Host) diversions() (map[string]diversion, error) {
+// diversions are the files that one package has others move out of its way, by
+// the exact name that dpkg looks for: one for /lib/x says nothing about a
+// package that delivers /usr/lib/x.
+type diversions map[string]diversion
+
+// place returns where dpkg put a file of a package.
+func (d diversions) place(pkg, name string) string {
+	pkg, _, _ = strings.Cut(pkg, ":")
+	if moved, ok := d[name]; ok && moved.by != pkg {
+		return RealName(moved.to)
+	}
+	return RealName(name)
+}
+
+func (h Host) diversions() (diversions, error) {
 	content, err := h.read(dpkg + "/diversions")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -264,9 +273,9 @@ func (h Host) diversions() (map[string]diversion, error) {
 		return nil, fmt.Errorf("read the moved files: %w", err)
 	}
 	lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
-	moved := map[string]diversion{}
+	moved := diversions{}
 	for i := 0; i+2 < len(lines); i += 3 {
-		moved[RealName(lines[i])] = diversion{to: RealName(lines[i+1]), by: lines[i+2]}
+		moved[lines[i]] = diversion{to: lines[i+1], by: lines[i+2]}
 	}
 	return moved, nil
 }

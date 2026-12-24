@@ -657,8 +657,9 @@ def _(lab):
 def _(lab):
     # The number of a file that was replaced goes to the next new one. That
     # one must not be taken for a door.
-    lab.web("/exec", 8081, c="mkdir -p /var/lib/panel; echo > /var/lib/panel/failed; "
-            "(i=0; while [ $i -lt 3000 ]; do i=$((i+1)); echo $i > /var/lib/panel/$i || echo $i >> /var/lib/panel/failed; done) >/dev/null 2>&1 &")
+    lab.root("install -d /var/lib/panel")
+    lab.web("/exec", 8081, c="echo > /var/lib/panel/failed; (i=0; while [ $i -lt 3000 ]; do i=$((i+1)); "
+            "echo $i > /var/lib/panel/$i || echo $i >> /var/lib/panel/failed; done) >/dev/null 2>&1 &")
     lab.owner("for i in $(seq 150); do sudo sh -c \"sed 's/^#.*/# $i/' /etc/sudoers.d/90-cloud-init-users > /etc/sudoers.d/.new && chmod 440 /etc/sudoers.d/.new "
               "&& mv /etc/sudoers.d/.new /etc/sudoers.d/90-cloud-init-users\"; done", check=True)
     time.sleep(1)
