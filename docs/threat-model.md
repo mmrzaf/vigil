@@ -75,6 +75,7 @@ The weakness of any label is a trusted process that does what a restricted one a
 - Habits describe what a service did while rehearsing. If it was already compromised, so are its habits. `vigil prove` lists what nothing explains.
 - An approved key counts as the owner's at the address the laptop's link comes from. Somebody with a stolen key behind the same address, such as in the same café, is taken for the owner. Loopback never counts, and an address many people share can be marked with `vigil place share`.
 - When one server first connects to another, it believes the SSH key it meets and holds the other to it from then on. Somebody in between at that moment could read the copied journals. They could not change an entry or answer for the owner.
+- A login waits up to 20 seconds for its label. When the sensor cannot answer in that time, because it hangs or the disk does, the login goes on, and what it does until the sensor finds it is recorded and not refused.
 - `vigil prove` believes the host's kernel. `--deep` finds changed files on a host whose lists were edited, and not on one whose kernel lies about files.
 
 ## Personal data

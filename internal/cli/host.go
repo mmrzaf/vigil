@@ -296,8 +296,10 @@ func watchdog(ctx context.Context, guard *sensor.Sensor) {
 }
 
 // sessionLimit is how long a login waits for its label. PAM calls this
-// program with "optional", so a failure never keeps anybody out.
-const sessionLimit = 5 * time.Second
+// program with "optional", so a failure never keeps anybody out. It is long
+// because a login that goes on without its label is not held to anything until
+// the sensor finds it, and a sensor can wait for a slow disk.
+const sessionLimit = 20 * time.Second
 
 func runSession(ctx context.Context, _ []string, s streams) error {
 	ctx, done := context.WithTimeout(ctx, sessionLimit)

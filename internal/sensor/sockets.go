@@ -48,8 +48,9 @@ type AnswerReply struct {
 }
 
 const (
-	maxRequest     = 1 << 20
-	requestTimeout = 10 * time.Second
+	maxRequest = 1 << 20
+	// It is longer than a login waits for its label.
+	requestTimeout = 25 * time.Second
 	// maxAtOnce bounds how many callers are served at a time.
 	maxAtOnce = 32
 )
@@ -146,7 +147,10 @@ func (s *Sensor) OnLogin(ctx context.Context) func(int, io.Reader) any {
 		if waiting := s.Do(ctx, func() {
 			err = s.Arrive(ctx, Arrival{Helper: pid, User: r.User, Address: r.Address, Auth: r.Auth})
 			if errors.Is(err, fs.ErrNotExist) {
-				s.Log.Info("a login ended before it got its label", "user", r.User)
+				// The helper has left. The login may be there without a label,
+				// so it is looked for at once.
+				s.Log.Info("a login did not wait for its label", "user", r.User)
+				delete(s.due, "logins")
 			} else if err != nil {
 				s.Log.Error("cannot label a login", "user", r.User, "error", err)
 			}
