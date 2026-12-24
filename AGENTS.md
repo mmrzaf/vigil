@@ -18,4 +18,4 @@ Follows iso 0.1.0. Conditions that hold: `cli tool`, `persistent state`, `async 
 - The sensor has root and never gets an internet socket. The node has the network and never gets root. A feature that needs both is split.
 - Never claim more than was checked. The words are *refused*, *seen*, *probably* and *unknown*.
 - Names, addresses and keys in tests and documents are invented: `web-1`, `shop`, `203.0.113.0/24`.
-- Not released yet: change formats in place, with no migrations or compatibility code.
+- Below 1.0.0 a stored or signed format may change. The changelog then says what the owner has to do; there is no silent migration.

@@ -4,6 +4,10 @@ All notable changes to Vigil are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-24
+
+The first release. It is young: let it watch for a week before you arm anything, and expect formats and commands to change before 1.0.0.
+
 ### Added
 
 - Kernel programs that keep every process's author and refuse what does not belong, with eight rules that rehearse until they are armed.

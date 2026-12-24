@@ -12,7 +12,7 @@ Tried to start “kworkerd”, which is not part of its image. Refused.
 vigil show 4f2a1
 ```
 
-*Status: in development. Nothing has been released, and it should not run on a server you care about yet.*
+*Status: 0.1.0, the first release. It is young and has run on one real server so far. Let it watch before you let it refuse.*
 
 ## How it works
 
