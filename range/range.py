@@ -628,6 +628,12 @@ def _(lab):
     # The code that the owner wrote down goes on working.
     if "Recovery code:" in lab.vigil("enroll", "web-1", "web-1", "--confirm"):
         raise Failed("setting it up again made another recovery code")
+    # An update is nobody's attack.
+    answer_all(lab)
+    lab.vigil("enroll", "web-1", "web-1", "--confirm")
+    time.sleep(8)
+    if lab.waiting():
+        raise Failed("an update raised an alarm: " + lab.vigil())
     return bool(until(lambda: heard(lab) < 15, 60)) and works(lab)
 
 
