@@ -329,6 +329,14 @@ launder("pausing Vigil", "echo 1 > /sys/fs/cgroup/system.slice/vigil-sensor.serv
         "grep 1 /sys/fs/cgroup/system.slice/vigil-sensor.service/cgroup.freeze")
 launder("taking Vigil out of the kernel", "rm -rf /sys/fs/bpf/vigil; vigil unload", "! ls /sys/fs/bpf/vigil/links/*on_open*")
 launder("telling Vigil another owner", "echo 'owner = \"x\"' >> /etc/vigil/vigil.toml", "grep 'owner = .x' /etc/vigil/vigil.toml")
+# A rule rests when Vigil lacks what it goes by. None of these may bring that about.
+launder("taking the login helper out of PAM", "sed -i '/vigil session/d' /etc/pam.d/sshd", "! grep 'vigil session' /etc/pam.d/sshd")
+launder("another file in the place of PAM's", "grep -v 'vigil session' /etc/pam.d/sshd > /etc/pam.d/new; mv /etc/pam.d/new /etc/pam.d/sshd",
+        "! grep 'vigil session' /etc/pam.d/sshd")
+launder("a login helper that cannot start", "chmod 644 /usr/bin/vigil", "! test -x /usr/bin/vigil")
+launder("no login helper", "rm -f /usr/bin/vigil", "! test -e /usr/bin/vigil")
+launder("an SSH server without PAM", "echo 'UsePAM no' > /etc/ssh/sshd_config.d/00-owned.conf", "ls /etc/ssh/sshd_config.d/00-owned.conf")
+launder("making the sensor forget", "echo x > /var/lib/vigil/sensor/state.json", "grep -x x /var/lib/vigil/sensor/state.json")
 launder("a link into Vigil", "echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFB x' >> /etc/vigil/links", "grep IEFB /etc/vigil/links")
 
 
