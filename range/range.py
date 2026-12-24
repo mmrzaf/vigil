@@ -431,7 +431,8 @@ def _(lab):
 
 @care("what an intruder changed is put back")
 def _(lab):
-    lab.vigil("rehearse", "web-1")
+    if "nothing is refused" not in lab.vigil("rehearse", "web-1"):
+        raise Failed("the host does not confirm that it rehearses")
     try:
         return undone(lab)
     finally:
