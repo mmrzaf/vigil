@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +113,34 @@ func TestRecoveryCodes(t *testing.T) {
 	a, b := newRecoveryCode(), newRecoveryCode()
 	if a == b || len(a) != 29 || strings.Count(a, "-") != 4 {
 		t.Errorf("codes are %s and %s", a, b)
+	}
+}
+
+// An owner's own program gets the plain command, and a login as root needs
+// nothing in front of it.
+func TestWhoRunsACommandAsRoot(t *testing.T) {
+	folder := t.TempDir()
+	script := func(name string) string {
+		file := filepath.Join(folder, name)
+		if err := os.WriteFile(file, []byte("#!/bin/sh\nfor last; do :; done\necho \"$0 $last\"\n"), 0o755); err != nil { //nolint:gosec // It has to run.
+			t.Fatal(err)
+		}
+		return file
+	}
+	script("ssh")
+	own := script("root.sh")
+	t.Setenv("PATH", folder+":"+os.Getenv("PATH"))
+	for want, there := range map[string]far{
+		folder + "/ssh sudo vigil setup": {destination: "web-1"},
+		folder + "/ssh vigil setup":      {destination: "web-1", isRoot: true},
+		own + " vigil setup":             {destination: "web-1", root: own},
+	} {
+		var out bytes.Buffer
+		if err := there.asRoot(t.Context(), streams{out: &out, err: &out}, "vigil setup"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(out.String()); got != want {
+			t.Errorf("ran %q, want %q", got, want)
+		}
 	}
 }

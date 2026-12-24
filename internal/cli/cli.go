@@ -56,7 +56,7 @@ func commands() []command {
 		{name: "place", args: "[approve|share|revoke NETWORK] [--host H]", what: "Where you log in from", run: runPlace},
 		{name: "doctor", args: "[--message] [--json]", what: "Whether everything here works, and what to do if not", run: runDoctor},
 		{name: "init", what: "Set up Vigil on your laptop", run: runInit},
-		{name: "enroll", args: "<name> <ssh destination> [--confirm]", what: "Protect a server", run: runEnroll},
+		{name: "enroll", args: "<name> <ssh destination> [--root PROGRAM] [--confirm]", what: "Protect a server", run: runEnroll},
 		{name: "connect", args: "<from> <to> <ssh destination of to>", what: "Let two servers watch each other", run: runConnect},
 		{name: "remove", args: "<host> [--confirm]", what: "Stop protecting a server", run: runRemove},
 		{name: "sensor", what: "Watch and guard this host (run by systemd)", host: true, run: runSensor},

@@ -36,6 +36,11 @@ func linkKeyFile(where place) string { return filepath.Join(where.folder, "link_
 type far struct {
 	config      string
 	destination string
+	// isRoot is set when the login itself is root's.
+	isRoot bool
+	// root is a program on this machine that runs its argument as root there,
+	// for an owner who has one. Without it sudo asks for the password.
+	root string
 }
 
 func (f far) args(extra ...string) []string {
@@ -58,11 +63,19 @@ func (f far) output(ctx context.Context, in io.Reader, command string) (string, 
 	return out.String(), nil
 }
 
-// asRoot runs a command there with a terminal, so that sudo can ask for a
-// password. What the command prints for us goes through a file, because a
-// terminal mixes everything.
+// asRoot runs a command there as root, with a terminal, so that sudo can ask
+// for a password. What the command prints for us goes through a file, because
+// a terminal mixes everything.
 func (f far) asRoot(ctx context.Context, s streams, command string) error {
-	c := exec.CommandContext(ctx, "ssh", append(f.args("-t", "-o", "LogLevel=ERROR"), command)...)
+	var c *exec.Cmd
+	switch {
+	case f.isRoot:
+		c = exec.CommandContext(ctx, "ssh", append(f.args("-t", "-o", "LogLevel=ERROR"), command)...)
+	case f.root != "":
+		c = exec.CommandContext(ctx, f.root, command)
+	default:
+		c = exec.CommandContext(ctx, "ssh", append(f.args("-t", "-o", "LogLevel=ERROR"), "sudo "+command)...)
+	}
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, s.out, s.err
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("%s: %w", f.destination, err)
@@ -88,6 +101,7 @@ awk '/MemAvailable/ {printf "memory=%d\n", $2/1024}' /proc/meminfo
 func runEnroll(ctx context.Context, args []string, s streams) error {
 	set := flag.NewFlagSet("", flag.ContinueOnError)
 	confirm := set.Bool("confirm", false, "")
+	root := set.String("root", "", "")
 	words, err := parse(set, args, 2, 2)
 	if err != nil {
 		return err
@@ -107,7 +121,7 @@ func runEnroll(ctx context.Context, args []string, s streams) error {
 	if err := checkLink(name, destination); err != nil {
 		return err
 	}
-	there := far{config: settings.SSHConfig, destination: destination}
+	there := far{config: settings.SSHConfig, destination: destination, root: *root}
 
 	facts, err := there.output(ctx, strings.NewReader(look), "sh -s")
 	if err != nil {
@@ -127,7 +141,8 @@ func runEnroll(ctx context.Context, args []string, s streams) error {
 		fmt.Fprintf(s.out, enrollPlan, name, name, destination)
 		return nil
 	}
-	return enroll(ctx, s, where, settings, there, name, found["uid"] == "0")
+	there.isRoot = found["uid"] == "0"
+	return enroll(ctx, s, where, settings, there, name)
 }
 
 const enrollPlan = `
@@ -175,7 +190,7 @@ func suitable(found map[string]string) error {
 	return nil
 }
 
-func enroll(ctx context.Context, s streams, where place, settings config.Config, there far, name string, isRoot bool) error {
+func enroll(ctx context.Context, s streams, where place, settings config.Config, there far, name string) error {
 	key, err := makeLinkKey(ctx, where)
 	if err != nil {
 		return err
@@ -205,12 +220,8 @@ func enroll(ctx context.Context, s streams, where place, settings config.Config,
 		}
 	}()
 
-	sudo := "sudo "
-	if isRoot {
-		sudo = ""
-	}
 	fmt.Fprintf(s.out, "Setting up %s …\n", name)
-	command := fmt.Sprintf("%s%s/vigil setup --name %s --owner %s --link '%s' > %s/report", sudo, folder, name, settings.Owner, key, folder)
+	command := fmt.Sprintf("%s/vigil setup --name %s --owner %s --link '%s' > %s/report", folder, name, settings.Owner, key, folder)
 	if err := there.asRoot(ctx, s, command); err != nil {
 		return fmt.Errorf("%w\nNothing here has changed. To take away what was done there: ssh %s sudo vigil setup --remove", err, there.destination)
 	}
@@ -431,13 +442,13 @@ func runConnect(ctx context.Context, args []string, s streams) error {
 	if !ok || strings.Contains(key, "'") {
 		return fmt.Errorf("%s gave something that is not a key", from)
 	}
-	if err := targets[to].asRoot(ctx, s, fmt.Sprintf("sudo vigil setup --link '%s'", key)); err != nil {
+	if err := targets[to].asRoot(ctx, s, fmt.Sprintf("vigil setup --link '%s'", key)); err != nil {
 		return err
 	}
 	if err := d.decide(ctx, answer.Answer{Kind: answer.ApproveKey, Key: fingerprint, Name: "link from " + from, Role: answer.Link, Host: to}); err != nil {
 		return err
 	}
-	if err := targets[from].asRoot(ctx, s, fmt.Sprintf("sudo vigil setup --dial '%s=%s'", to, destination)); err != nil {
+	if err := targets[from].asRoot(ctx, s, fmt.Sprintf("vigil setup --dial '%s=%s'", to, destination)); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out, "%s now connects to %s, and they watch each other.\n", from, to)

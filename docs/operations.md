@@ -18,7 +18,7 @@ systemctl --user enable --now vigil-node
 vigil enroll web-1 deploy@web-1.example.com
 ```
 
-`enroll` first shows what it would do and changes nothing. With `--confirm` it copies the program over, starts the two services and tests that you can still log in. It uses your own SSH configuration, so ports, jump hosts and keys belong in `~/.ssh/config`. The account needs `sudo` or has to be root.
+`enroll` first shows what it would do and changes nothing. With `--confirm` it copies the program over, starts the two services and tests that you can still log in. It uses your own SSH configuration, so ports, jump hosts and keys belong in `~/.ssh/config`. The account needs `sudo` or has to be root. If you have a script of your own that runs a command as root there, `--root <script>` uses it instead of asking for the password.
 
 It changes three things outside Vigil's own folders:
 
