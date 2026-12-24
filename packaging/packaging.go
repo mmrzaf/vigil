@@ -10,6 +10,9 @@ var (
 	SensorUnit string
 	//go:embed systemd/vigil-node.service
 	NodeUnit string
+	// LaptopUnit runs the node of the owner's laptop, as a unit of theirs.
+	//go:embed systemd/vigil-node.user.service
+	LaptopUnit string
 	//go:embed sysusers.conf
 	Accounts string
 	//go:embed sshd.conf

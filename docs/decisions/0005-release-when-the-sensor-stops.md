@@ -9,7 +9,7 @@ The rules live in the kernel and keep working when the sensor is gone. If the se
 
 ## Decision
 
-A rule refuses only while the sensor has given a sign of life in the last 60 seconds.
+A rule refuses only while the sensor has given a sign of life in the last 60 seconds. A sensor that is stopped in order takes its sign of life back at once: logins cannot be labelled without it, and whoever stopped it had the right to.
 
 ## Consequences
 

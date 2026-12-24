@@ -5,11 +5,16 @@
 - [What Vigil does](product.md)
 - [Glossary](glossary.md)
 
+**Using it**
+
+- [Running Vigil](operations.md)
+
 **How it is built**
 
 - [Architecture](architecture.md)
 - [The kernel part](kernel.md)
 - [Threat model](threat-model.md)
+- [Working on Vigil](development.md)
 
 **Decisions**
 

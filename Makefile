@@ -10,10 +10,10 @@ LDFLAGS := -s -w \
 	-X $(MODULE)/internal/version.Date=$(DATE)
 
 .DEFAULT_GOAL := help
-.PHONY: help build check test race fuzz bpf tools clean
+.PHONY: help build check test race fuzz bpf tools dist range-tools clean
 
 help: ## Show the available commands
-	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 build: ## Build bin/vigil
 	@mkdir -p bin
@@ -36,6 +36,13 @@ bpf: ## Compile the kernel programs (needs clang 19)
 
 tools: ## Fetch the compiler and virtual machine tools into a cache, without root
 	./range/tools.sh
+
+range-tools: build ## Build what the attack range needs
+	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/victim ./range/victim
+	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/probe ./range/probe
+
+dist: ## Build a release into dist/, with VERSION=1.2.3
+	VERSION="$(VERSION)" ./scripts/dist.sh
 
 clean: ## Remove build output
 	$(RM) -r bin dist coverage.out

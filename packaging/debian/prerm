@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+# Without the program, the line for the login helper would point at nothing and
+# the kernel would keep rules that nobody looks after.
+if [ "$1" = remove ] && [ -e /etc/vigil/vigil.toml ]; then
+    /usr/bin/vigil setup --remove
+fi

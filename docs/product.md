@@ -11,7 +11,7 @@ Every process carries its author in the kernel. The author is decided once, at t
 | Author | How it is decided |
 | --- | --- |
 | Owner | An SSH login with an approved key from a known place, or the provider's console |
-| Stranger | Any other login |
+| Stranger | Any other login. Your own key from a place nobody has confirmed counts as one until you say it was you |
 | Robot | A login with a key approved for one job, such as a tunnel or a backup. It has habits like a service |
 | Service | The systemd unit or container the process was started in |
 | System | The kernel, systemd itself and Vigil |
@@ -23,15 +23,15 @@ The check is always *who are you*, never *which user are you*. A stranger who be
 | Rule | Refuses |
 | --- | --- |
 | `stranger` | A stranger writing outside temporary folders, reading what is not public, gaining privileges, opening connections, or reaching local sockets |
-| `shell` | A service starting a shell that is wired to a network connection. No habit can allow this |
-| `program` | A service starting a program it does not normally run, that sits in a temporary folder, or that appeared after the container started |
-| `doors` | A service changing a door |
-| `reach` | A service using a guarded socket it does not normally use |
+| `shell` | A service starting a shell that is wired to a network connection. Learning never allows this; only your word does |
+| `program` | A service starting a program it does not normally run, that runs from memory, or that appeared after the container started |
+| `doors` | A service changing a door: what decides who gets in, or what somebody trusted will run, load or act on later |
+| `reach` | A service using a guarded socket it does not normally use: Docker's, systemd's, or that of a program in your own session |
 | `outbound` | A service that never talks to the internet starting to |
-| `power` | A service loading kernel code, writing to raw disks, inspecting other processes or rebooting, when it normally does not |
+| `power` | A service loading kernel code, mounting, writing to raw disks, changing kernel settings, inspecting other processes or typing into a terminal, when it normally does not |
 | `self` | Anyone but the owner and the system interfering with Vigil |
 
-The owner writes no policy. Habits are learned while the rules rehearse, and `vigil arm` shows them before anything is refused.
+The owner writes no policy. Habits are learned while the rules rehearse, and `vigil arm` shows them before anything is refused. What gives a service control of the host is only learned on the first day, and so is the first shell of a service that is up and running; after that it needs the owner's word.
 
 ## It tells you once, as a story
 
@@ -39,7 +39,7 @@ Everything one author did in one go is one story. A story has one verdict, one m
 
 - **Quiet:** recorded, and named in the digest when it changed a door.
 - **Notice:** a silent message.
-- **Page:** a message that makes a sound, repeated every six hours until the owner answers.
+- **Page:** a message that makes a sound, repeated every six hours until the owner answers. Whatever Vigil refuses a service is a page: either somebody is inside it, or Vigil is in its way.
 
 Failed break-in attempts are counted in the digest and never sent on their own.
 
@@ -52,7 +52,11 @@ Failed break-in attempts are counted in the digest and never sent on their own.
 | `vigil why <file, port, key or container>` | Who last changed this, when and how? |
 | `vigil log <host>` | What happened on this host? |
 | `vigil doors <host>` | Who can get in, what is open, what is as good as root? |
-| `vigil prove <host>` | Which programs and doors does nothing explain? |
+| `vigil habits <host>` | What does each service normally do? |
+| `vigil prove <host>` | Which programs and doors does nothing explain? `--deep` compares with the packages themselves, not with the host's own lists |
+| `vigil ask <question>` | The same journals, in words, if a model is configured. The entries it rests on are always shown |
+| `vigil doctor` | Does everything here work, and what is to be done if not? |
+| `vigil ui` | All of it on one screen: who did what, and when |
 
 ## It lets you decide
 
@@ -64,8 +68,10 @@ Decisions are signed on the owner's laptop and carried to the hosts. A host can 
 | `vigil intruder <story>` | It was not me. Prints how to contain it and what to clean up |
 | `vigil freeze <story>` | Pause the author's processes without killing them |
 | `vigil undo <story>` | Put back the doors that author changed |
-| `vigil arm <host>` | Start refusing |
-| `vigil allow <host> <service>` | Accept a habit |
+| `vigil arm <host>`, `vigil rehearse <host>` | Start refusing, or go back to recording |
+| `vigil allow <host> <service> <habit>`, `vigil forget …` | Accept a habit, or take that back |
+| `vigil key`, `vigil place` | Which keys are yours, and where you log in from |
+| `vigil prove <host> --accept` | What nothing explains is as it should be |
 
 ## What it does not do
 

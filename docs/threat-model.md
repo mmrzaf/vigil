@@ -17,29 +17,42 @@ The host's integrity: who can log in, what runs, and the record of what happened
 
 ## Getting a trusted process to act
 
-The weakness of any label is a trusted process that does what a restricted one asks. These are the known routes and what closes each one.
+The weakness of any label is a trusted process that does what a restricted one asks. These are the known routes, and what closes each one. `range/range.py laundering` tries them as root inside a compromised service that may run any program it likes.
 
 | Route | Closed by |
 | --- | --- |
-| Asking systemd to start something | Its private socket and the system bus are guarded |
+| Asking systemd to start something, over its socket or the bus | Both are guarded. For root the bus counts as systemd |
+| Asking the systemd of an account, `systemd-run --user` | Its sockets are guarded in the same way |
 | Asking Docker or containerd | Their sockets are guarded |
-| Dropping a unit, a drop-in or a scheduled job | Their folders are doors |
-| Replacing a program root will run | The folders on the path, and the folders deploys are read from, are doors |
+| Dropping a unit, a drop-in or a scheduled job, also under `/run` | Their folders are doors |
+| Hooks and settings that the system's own jobs run: log rotation, dpkg, ifupdown, udev, tmpfiles, certificate renewal | Doors |
+| Replacing a program or a library that somebody trusted will run | `/usr` is closed to services as a whole, and so are dpkg's own files |
+| Replacing a script that another service or timer runs from an unusual place | What each service runs is remembered, and is a door for every other |
+| What programs keep hidden in the home of somebody who logs in: editors, shells, git | Closed to services, except for caches |
+| Changing a file through a second name | A hard link to a door counts as changing it |
+| Moving `/etc` away and a copy into its place, or mounting over it | Folders above doors cannot be moved, and mounting is `power` |
 | Logging in again locally | The new login is judged by its own key, and loopback is never a known place |
-| Attaching to the owner's terminal multiplexer | A stranger reaches only sockets it made itself |
-| Injecting into another process | `ptrace` and writes to process memory are refused |
-| Loading kernel code, writing raw disks | `power` for services. Strangers hold no capabilities at all |
-| A setuid program | A stranger cannot start one |
-| Moving to another control group | A login's author does not follow the control group |
+| The owner's terminal multiplexer or key agent | Sockets of programs in the owner's sessions are guarded |
+| Typing into the owner's terminal | `power` |
+| Injecting into another process | `ptrace` and writes to process memory are `power` |
+| Loading kernel code, raw disks, core dump handlers, `binfmt_misc` | `power` for services. Strangers hold no capabilities at all |
+| A setuid program, or one with capabilities of its own | A stranger cannot start one, and a service cannot make one |
+| Moving to another control group | A login's author does not follow the control group, and moving is `power` |
+| Docker's notes about its containers | Closed to services on the host |
 
 ## Vigil as a target
 
 | Threat | Answer |
 | --- | --- |
-| Killing or pausing the sensor | Refused for services and strangers. Someone trusted can do it: rules lift after 60 seconds and another node pages |
+| Killing or pausing the sensor | Refused for services and strangers. Someone trusted can do it: rules lift after 60 seconds at most, and another node pages |
+| Removing its programs from the kernel | Refused for services and strangers. The sensor puts them back and pages |
+| Coming in while the sensor is off | The login and what it did are found when it is back, by the SSH server's log and by the kernel's buffer |
+| Holding the journal back | The sensor signs how far its journal goes. A journal that stops short of that is a page |
 | Rewriting history | Signed chain, copied off the host within about a second. A rewrite is a page |
 | Taking over the node | No privileges, no signing key for facts, cannot lift a rule |
-| Forging an answer | Answers are signed on the laptop, name one host, and are used once |
+| Forging an answer | Answers are signed on the laptop, name one host, and are used once. Orders expire after an hour |
+| Making it refuse the owner | The ways in and the ways to tell the owner do not depend on habits: the SSH server, logins, the node and its links |
+| Reading the screen from another account on the laptop, or from a web page | A key in the address, a cookie no other site can send, and no other name than the loopback address |
 | Taking over a link key | It can only copy journals. It reads history and changes nothing |
 | Hostile text in logs and names | Treated as data everywhere, cut to length, escaped on output. Printed commands contain only values that were parsed |
 | Text aimed at the language model | The model decides nothing, has no tools, and sees placeholders. Its reply must match a schema and cite facts that exist |
@@ -49,11 +62,16 @@ The weakness of any label is a trusted process that does what a restricted one a
 
 - A kernel exploit defeats it, as does replacing the kernel or booting another system.
 - Trust passes through authors. A compromised laptop, deployer or package source acts as the owner allowed it to. New keys, accounts and public ports still send a notice whoever made them.
-- Someone who already acts as the owner can stall the sensor, wait 60 seconds, and work without rules. The owner is paged.
+- Someone who already acts as the owner can stop the sensor and work without rules. The owner is paged.
 - Docker access is decided by who asks, not by what is asked.
-- An attack that stays inside a service, such as reading its own database, is not refused.
-- A trusted scheduled job that runs a script from a service's own data folder can still be made to act for that service. `vigil doctor` lists such jobs where it can see them.
+- An attack that stays inside a service, such as reading its own database or changing its own files, is not refused.
+- **Whatever the owner runs acts as the owner.** A program, `Makefile` or script in a folder that a service can write to, run by the owner by hand, does what the service put into it. The same goes for a scheduled job that starts an interpreter with a script as its argument, `sh /srv/app/job.sh`: Vigil remembers programs, not arguments.
+- A service that opens no port of its own is starting up for its first minute, and what it does while it starts is not refused then.
+- For an hour after a deploy, new programs that are part of the new image are recorded and not refused.
+- Moves to other machines on a private network are not refused for services. Only going out to public addresses is.
+- Programs in an owner's session that opened their sockets before Vigil came are found when the sensor next looks, at the latest ten minutes after it starts.
 - Habits describe what a service did while rehearsing. If it was already compromised, so are its habits. `vigil prove` lists what nothing explains.
+- `vigil prove` believes the host's kernel. `--deep` finds changed files on a host whose lists were edited, and not on one whose kernel lies about files.
 
 ## Personal data
 

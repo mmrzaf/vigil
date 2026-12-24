@@ -14,29 +14,64 @@ An author is `{kind, flags, origin}`, kept in task storage.
 
 `origin` identifies the login, or the control group of the service. Everything one origin did belongs together.
 
-A process that entered a container through the runtime, as `docker exec` and health checks do, is marked `VIA_RUNTIME`. It did not come from the service itself.
+| Flag | Meaning |
+| --- | --- |
+| `ARRIVING` | sshd is still setting the session up, as root. Ends at the first program |
+| `VIA_RUNTIME` | The process entered a container from outside, as `docker exec` and health checks do. It did not come from the service |
+| `ENTERING` | Still the runtime's own process, on its way into a container |
+| `FIXED` | The label does not follow the control group |
+| `VIGIL` | The sensor itself |
+
+## Phases
+
+What a service does while it starts, while it runs, and when a runtime puts a process into it from outside are three different habits. A shell that starts an application must not make shells normal for the application.
+
+Startup lasts 60 seconds, or until the service opens a port, whichever comes first: before that, nobody can get at it from outside. What is a habit while running is one at startup as well.
 
 ## Rules
 
 | Rule | Hooks | Decided by |
 | --- | --- | --- |
-| `stranger` | `file_open`, `inode_*`, `path_*`, `capable`, `bprm_check_security`, `socket_connect`, `socket_sendmsg`, `unix_stream_connect`, `unix_may_send`, `userns_create`, `task_kill`, `ptrace_access_check` | The author is a stranger |
-| `shell` | `bprm_check_security` | The program is a shell, and its input or output is an internet socket |
-| `program` | `bprm_check_security` | The path is not a habit, is on a memory filesystem, or its inode changed after the container started |
-| `doors` | `file_open`, `inode_create`, `inode_link`, `inode_symlink`, `inode_mkdir`, `inode_mknod`, `inode_rename`, `inode_unlink`, `inode_rmdir`, `inode_setattr` | The inode or its folder is in the `doors` map |
-| `reach` | `unix_stream_connect` | The socket is in the `guarded` map and is not a habit |
-| `outbound` | `socket_connect`, `socket_sendmsg` | The service is marked "never goes out" and the address is public |
-| `power` | `capable`, `file_open` | The capability or raw device is not a habit |
-| `self` | `task_kill`, `ptrace_access_check`, `bpf`, `file_open` | The target is Vigil |
+| `stranger` | `file_open`, `path_*`, `capable`, `bprm_check_security`, `socket_connect`, `socket_sendmsg`, `unix_stream_connect`, `unix_may_send`, `userns_create`, `task_kill`, `ptrace_access_check` | The author is a stranger |
+| `shell` | `bprm_check_security` | The program is a shell or an interpreter, and its input or output is an internet socket |
+| `program` | `bprm_check_security` | The program is not a habit in this phase, is on a memory filesystem, was changed after the container started, or is handed a connection |
+| `doors` | `file_open`, `path_mknod`, `path_mkdir`, `path_symlink`, `path_link`, `path_rename`, `path_unlink`, `path_rmdir`, `path_truncate`, `path_chmod`, `path_chown` | See below |
+| `reach` | `unix_stream_connect` | The socket is guarded and not a habit. For root, the system bus counts as systemd: it does what root asks |
+| `outbound` | `socket_connect`, `socket_sendmsg` | The service is not known to go out and the address is public |
+| `power` | `capable`, `file_open`, `sb_mount`, `move_mount`, `file_ioctl`, `ptrace_access_check` | A strong capability, a raw disk, a kernel setting, another control group, a mount, or typing into a terminal, and not a habit |
+| `self` | `task_kill`, `ptrace_access_check`, `file_open`, `unix_stream_connect` | The target is Vigil |
+
+A program that is many tools in one, such as busybox, is told apart by the tool it is asked to be.
+
+## Doors
+
+A door is found in four ways, because a file can be reached in more than one:
+
+- **By folder** (`doors`): every entry of a folder whose entries are doors, by the folder's inode.
+- **By name** (`named_doors`): a file by its folder and name, so that it is found again when it is replaced, and before it exists.
+- **By inode** (`doors`): the file itself, so that another link to it changes nothing.
+- **By tree** (`trees`): folders in which no service has any business, however deep, such as `/usr`. This walks up to the root, so it is only asked about what restricted services change.
+
+Making a hard link to a door counts as changing it. Folders with doors anywhere below them (`above`) cannot be moved or replaced by a service.
+
+A door's value can carry the number of the only service that runs the program behind it. That service may change it, because it gains nothing by it.
+
+## What a new version excuses
+
+For an hour after a service is new or has a new image, ordinary news is recorded and not refused: programs, going out, the bus for others than root. A program that is not from the image, runs from memory or is handed a connection is not excused, and neither is anything that gives power over the host.
+
+A control group the sensor has not looked at yet was made a moment ago by systemd or a runtime. What it does is recorded only.
 
 ## Refusing safely
 
-A rule refuses only when it is armed **and** the sensor has given a sign of life in the last 60 seconds. If the sensor stops, stalls or is removed, every rule lets everything through. This is deliberate: a tool that can take a server down is worse than the problem it solves.
+A rule refuses only when it is armed **and** the sensor has given a sign of life in the last 60 seconds. An orderly stop takes the sign of life back at once. If the sensor stalls or is removed, every rule lets everything through. This is deliberate: a tool that can take a server down is worse than the problem it solves.
 
-The programs and maps stay in the kernel while the sensor restarts, so an upgrade loses no labels.
+Some things are never left to habits, because no mistake in learning may lock the owner out or keep them from being told: the programs of the SSH server, the systemd that runs for each account, `vigil-node`, and the links between nodes.
+
+The programs and maps stay in the kernel while the sensor restarts, so an upgrade loses no labels. The sensor checks that they are still pinned and puts them back if somebody removed them.
 
 ## Facts
 
-Facts reach the sensor through a ring buffer. A fact holds the rule, whether it was seen, would have been refused or was refused, the author, and up to six ancestors with their programs. When the buffer is full the kernel counts what it dropped, and the sensor records the count.
+Facts reach the sensor through a ring buffer that outlives it. A fact holds the rule, whether it was seen, would have been refused or was refused, the author, and up to six ancestors with their programs. When the buffer is full the kernel counts what it dropped, and the sensor records the count and looks at the doors itself.
 
-Ordinary activity is not reported. A service starting a program it always starts produces nothing.
+The same thing by the same author is reported once in ten seconds, and one author cannot use up the buffer. Ordinary activity is not reported. A service starting a program it always starts produces nothing.

@@ -1,0 +1,22 @@
+[Unit]
+Description=Vigil node of the owner's laptop: copies journals from the servers
+Documentation=https://github.com/mmrzaf/vigil
+ConditionPathExists=%E/vigil/vigil.toml
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/vigil node
+Restart=always
+RestartSec=5
+UMask=0077
+
+MemoryHigh=192M
+TasksMax=128
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=default.target
