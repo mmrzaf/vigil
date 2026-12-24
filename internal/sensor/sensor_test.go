@@ -1569,3 +1569,27 @@ func TestContainersThatRunAlreadyAreKnown(t *testing.T) {
 		t.Errorf("known to run are %v, want %d and not %d", got, runs, starts)
 	}
 }
+
+// An intruder starts something and leaves within a moment, before anybody saw
+// which session was theirs. It can still be paused.
+func TestWhatALoginLeavesRunningCanBePaused(t *testing.T) {
+	w := newWorld(t).start()
+	stranger := w.stranger()
+	const session = "user.slice/user-0.slice/session-4.scope"
+	w.group(session)
+	w.process(700, 1, "/usr/bin/dash", "/"+session)
+	w.write("/sys/fs/cgroup/"+session+"/cgroup.procs", "700\n")
+	w.kernel.authors[700] = stranger
+	w.exit(650)
+	w.pass(6 * time.Second)
+	if n := len(w.of(fact.LoginEnded)); n != 0 {
+		t.Errorf("a login with something running ended %d times", n)
+	}
+	path, author, err := w.sensor.findAuthor(originName(stranger.Origin))
+	if err != nil || path != "/"+session || author.Kind != fact.Stranger {
+		t.Fatalf("to pause: %q of %+v, %v", path, author, err)
+	}
+	w.must(os.RemoveAll(filepath.Join(w.groups, session)))
+	w.pass(12 * time.Second)
+	w.one(fact.LoginEnded)
+}

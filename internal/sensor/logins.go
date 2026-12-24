@@ -276,7 +276,7 @@ func (s *Sensor) checkLogins(ctx context.Context) {
 	maps.DeleteFunc(s.state.Departed, func(_ uint64, d departed) bool { return s.Now().Sub(d.At) > rememberedFor })
 	for origin, l := range s.state.Logins {
 		if s.startedAt(l.Leader) != l.Started || l.Started == "" {
-			s.endLogin(origin, l)
+			s.endLogin(ctx, origin, l)
 			continue
 		}
 		if l.Group == 0 {
@@ -335,7 +335,10 @@ func (s *Sensor) noteSession(ctx context.Context, k kernel.Fact) {
 	}
 }
 
-func (s *Sensor) endLogin(origin uint64, l *login) {
+func (s *Sensor) endLogin(ctx context.Context, origin uint64, l *login) {
+	if l.Group == 0 {
+		s.findLeftover(ctx, origin, l)
+	}
 	if l.Group != 0 {
 		// Something may have been left running in the session.
 		if s.running[l.Group] != nil {
@@ -350,6 +353,29 @@ func (s *Sensor) endLogin(origin uint64, l *login) {
 	s.state.Departed[origin] = departed{Author: l.Author, At: s.Now()}
 	s.dirty = true
 	s.record(fact.Fact{Kind: fact.LoginEnded, Outcome: fact.Seen, Author: l.Author})
+}
+
+// findLeftover looks for a session in which something of a login goes on. A
+// login can be over before anybody saw which session it got, and what it left
+// running still has its label.
+func (s *Sensor) findLeftover(ctx context.Context, origin uint64, l *login) {
+	s.try("look at the control groups", s.refreshGroups(ctx))
+	for id, r := range s.running {
+		if r.group.Kind != groups.Session || s.isKnownSession(id) {
+			continue
+		}
+		pids, err := groups.Processes(s.GroupsFolder, r.group.Path)
+		if err != nil {
+			s.try("look into a session", err)
+			continue
+		}
+		for _, pid := range pids {
+			if author, err := s.Kernel.AuthorOf(pid); err == nil && author.Origin == origin {
+				s.setGroup(origin, l, id, r.group.Path)
+				return
+			}
+		}
+	}
 }
 
 // departed is a login that ended. The kernel's word on the last thing it did
@@ -478,7 +504,7 @@ func (s *Sensor) isKnownLeader(pid int) bool {
 func (s *Sensor) restoreLogins(ctx context.Context, first bool) error {
 	for origin, l := range s.state.Logins {
 		if l.Started == "" || s.startedAt(l.Leader) != l.Started {
-			s.endLogin(origin, l)
+			s.endLogin(ctx, origin, l)
 			continue
 		}
 		if l.Author.Kind == fact.Robot {
