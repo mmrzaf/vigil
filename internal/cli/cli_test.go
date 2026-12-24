@@ -165,11 +165,11 @@ func TestARecoveryCodeIsKeptForTheSameHost(t *testing.T) {
 	owner, first, second := identity.OfPrivate(key), identity.OfPrivate(newKey()), identity.OfPrivate(newKey())
 	has := func(name string, writer identity.ID) bool {
 		t.Helper()
-		got, err := hasRecovery(where, owner, name, Report{Sensor: writer})
-		if err != nil {
+		book := answer.NewBook()
+		if err := readDecisions(where.answers, owner, 0, book); err != nil {
 			t.Fatal(err)
 		}
-		return got
+		return hasRecovery(book, name, Report{Sensor: writer})
 	}
 	if has("web-1", first) {
 		t.Error("a code before anything was decided")

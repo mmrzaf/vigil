@@ -22,7 +22,6 @@ import (
 	"github.com/mmrzaf/vigil/internal/answer"
 	"github.com/mmrzaf/vigil/internal/config"
 	"github.com/mmrzaf/vigil/internal/fact"
-	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/sensor"
 	"github.com/mmrzaf/vigil/internal/sensor/scan"
@@ -238,10 +237,12 @@ func enroll(ctx context.Context, s streams, where place, settings config.Config,
 
 	// Setting a host up again is how it gets a new version. The code the owner
 	// wrote down has to go on working.
-	code := ""
-	if known, err := hasRecovery(where, settings.Owner, name, report); err != nil {
+	book := answer.NewBook()
+	if err := readDecisions(where.answers, settings.Owner, 0, book); err != nil {
 		return err
-	} else if !known {
+	}
+	code := ""
+	if !hasRecovery(book, name, report) {
 		code = newRecoveryCode()
 	}
 	if err := welcome(ctx, where, name, report, key, code); err != nil {
@@ -250,7 +251,7 @@ func enroll(ctx context.Context, s streams, where place, settings config.Config,
 	if err := addLinkHere(where, name, there.destination); err != nil {
 		return err
 	}
-	printWelcome(s.out, name, report, code)
+	printWelcome(s.out, name, report, book, code)
 	return nil
 }
 
@@ -274,13 +275,9 @@ func makeLinkKey(ctx context.Context, where place) (string, error) {
 
 // hasRecovery reports whether the owner has a recovery code for this very
 // host already.
-func hasRecovery(where place, owner identity.ID, name string, report Report) (bool, error) {
-	book := answer.NewBook()
-	if err := readDecisions(where.answers, owner, 0, book); err != nil {
-		return false, err
-	}
+func hasRecovery(book *answer.Book, name string, report Report) bool {
 	host := book.Hosts[name]
-	return host != nil && host.Recovery != "" && host.Sensor == report.Sensor, nil
+	return host != nil && host.Recovery != "" && host.Sensor == report.Sensor
 }
 
 // welcome signs that a host belongs to the owner. Without a code the one it
@@ -358,7 +355,7 @@ func addLinkHere(where place, name, destination string) error {
 	return nil
 }
 
-func printWelcome(out io.Writer, name string, report Report, code string) {
+func printWelcome(out io.Writer, name string, report Report, book *answer.Book, code string) {
 	fmt.Fprintf(out, "\n%s is protected and rehearsing: it records what it would refuse, and refuses nothing.\n", name)
 	if code == "" {
 		fmt.Fprintln(out, "\nThe recovery code you have stays the same.")
@@ -370,7 +367,7 @@ func printWelcome(out io.Writer, name string, report Report, code string) {
 	}
 	var others []SetupKey
 	for _, key := range report.Keys {
-		if key.Fingerprint != report.Yours {
+		if _, approved := book.KeyOn(name, key.Fingerprint); !approved && key.Fingerprint != report.Yours {
 			others = append(others, key)
 		}
 	}
