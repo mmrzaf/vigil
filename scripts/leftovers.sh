@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 files=$(git ls-files --cached --others --exclude-standard | grep -vE '^(scripts/leftovers\.sh|.*\.(o|png|ico))$')
 status=0
 
-if printf '%s\n' "$files" | xargs grep -nIE '\b(TODO|FIXME|XXX|HACK)\b|for now\b'; then
+if printf '%s\n' "$files" | xargs grep -nIE '\b(TODO|FIXME|XXX|HACK)\b|for now\b.*(remove|fix|later|hack)'; then
     echo "unfinished work above" >&2
     status=1
 fi

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -319,5 +318,3 @@ func table(rows [][]string) string {
 	}
 	return text.String()
 }
-
-func oneOf(word string, words ...string) bool { return slices.Contains(words, word) }

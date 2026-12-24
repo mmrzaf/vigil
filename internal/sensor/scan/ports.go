@@ -271,7 +271,7 @@ func (h Host) Setuid() (Snapshot, error) {
 		}
 		info, err := entry.Info()
 		if err != nil || info.Mode()&(fs.ModeSetuid|fs.ModeSetgid) == 0 {
-			return nil
+			return nil //nolint:nilerr // It went away while we were looking.
 		}
 		file, err := h.look(name, info, Door{Class: fact.Setuid, Bulk: true}, nil, nil)
 		if err != nil {

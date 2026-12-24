@@ -103,7 +103,7 @@ func (s *Store) Prune(before time.Time, inUse map[string]bool) (int, error) {
 			return nil
 		}
 		removed++
-		return os.Remove(name)
+		return os.Remove(name) //nolint:gosec // Only root can write to this folder.
 	})
 	if err != nil {
 		return removed, fmt.Errorf("remove old versions: %w", err)

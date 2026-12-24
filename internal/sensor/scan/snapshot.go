@@ -106,7 +106,7 @@ func (h Host) look(name string, info fs.FileInfo, d Door, previous Snapshot, kee
 		return nil, fmt.Errorf("look at %s: the system gives no details", name)
 	}
 	file := &File{
-		Class: d.Class, Mode: stat.Mode, UID: stat.Uid, GID: stat.Gid, Device: uint64(stat.Dev), Inode: stat.Ino,
+		Class: d.Class, Mode: stat.Mode, UID: stat.Uid, GID: stat.Gid, Device: stat.Dev, Inode: stat.Ino,
 		Size: stat.Size, Touched: stat.Ctim.Nano(), Bulk: d.Bulk,
 	}
 	if info.IsDir() {
@@ -123,7 +123,7 @@ func (h Host) look(name string, info fs.FileInfo, d Door, previous Snapshot, kee
 		file.Digest = old.Digest
 		return file, nil
 	}
-	if d.Bulk && file.Settled && !(unchanged && old.Digest != "") {
+	if d.Bulk && file.Settled && (!unchanged || old.Digest == "") {
 		return file, nil
 	}
 	digest, err := h.digest(name, info, keep)

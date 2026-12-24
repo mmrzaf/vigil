@@ -22,3 +22,4 @@
 - [0007: Go, with C only in the kernel](decisions/0007-go-and-c.md)
 - [0008: SQLite for the node's store](decisions/0008-sqlite-in-the-node.md)
 - [0009: The language model writes and never decides](decisions/0009-model-writes-never-decides.md)
+- [0010: The screen is served to this machine only, without TLS](decisions/0010-screen-on-this-machine-only.md)

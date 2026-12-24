@@ -96,6 +96,8 @@ type fleet struct {
 	chat    *chat
 	members []*member
 	cut     map[string]bool
+	// copied is what both ends of a link held when nothing was left to copy.
+	copied map[[2]string][2]<-chan struct{}
 }
 
 func key(t *testing.T) ed25519.PrivateKey {
@@ -119,7 +121,7 @@ func writerFor(t *testing.T, k ed25519.PrivateKey) *journal.Writer {
 
 func newFleet(t *testing.T, names ...string) *fleet {
 	t.Helper()
-	f := &fleet{t: t, now: time.Date(2026, 5, 5, 15, 0, 0, 0, time.UTC), owner: key(t), chat: &chat{}, cut: map[string]bool{}}
+	f := &fleet{t: t, now: time.Date(2026, 5, 5, 15, 0, 0, 0, time.UTC), owner: key(t), chat: &chat{}, cut: map[string]bool{}, copied: map[[2]string][2]<-chan struct{}{}}
 	f.answers = writerFor(t, f.owner)
 	for _, name := range names {
 		m := &member{name: name, key: key(t), folder: t.TempDir(), phone: &phone{chat: f.chat, name: name}}
@@ -216,6 +218,24 @@ func (f *fleet) happens(host string, facts ...fact.Fact) {
 	}
 }
 
+func (f *fleet) copy(ctx context.Context, from, to *member) {
+	f.t.Helper()
+	known, _ := to.node.Known()
+	heads, err := from.node.Store.Heads(ctx)
+	f.must(err)
+	for id := range heads {
+		if !known[id] {
+			continue
+		}
+		head, err := to.node.Store.Head(ctx, id)
+		f.must(err)
+		entries, earliest, err := from.node.Store.After(ctx, id, head.Seq, 1000)
+		f.must(err)
+		_, err = to.node.Store.Take(ctx, id, entries, earliest)
+		f.must(err)
+	}
+}
+
 // copyAll is what links do, without the waiting.
 func (f *fleet) copyAll() {
 	ctx := context.Background()
@@ -224,19 +244,12 @@ func (f *fleet) copyAll() {
 			if from == to || f.cut[from.name] || f.cut[to.name] {
 				continue
 			}
-			known, _ := to.node.Known()
-			heads, err := from.node.Store.Heads(ctx)
-			f.must(err)
-			for id := range heads {
-				if !known[id] {
-					continue
+			link, held := [2]string{from.name, to.name}, [2]<-chan struct{}{from.node.Store.Changed(), to.node.Store.Changed()}
+			if f.copied[link] != held {
+				f.copy(ctx, from, to)
+				if to.node.Store.Changed() == held[1] {
+					f.copied[link] = held
 				}
-				head, err := to.node.Store.Head(ctx, id)
-				f.must(err)
-				entries, earliest, err := from.node.Store.After(ctx, id, head.Seq, 1000)
-				f.must(err)
-				_, err = to.node.Store.Take(ctx, id, entries, earliest)
-				f.must(err)
 			}
 			for _, m := range f.members {
 				if m.sensor == nil {

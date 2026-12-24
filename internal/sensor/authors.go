@@ -672,7 +672,7 @@ func (s *Sensor) inodeOf(name string) (kernel.InodeKey, bool) {
 	if !ok {
 		return kernel.InodeKey{}, false
 	}
-	return kernel.NewInodeKey(uint64(stat.Dev), stat.Ino), true
+	return kernel.NewInodeKey(stat.Dev, stat.Ino), true
 }
 
 func keyOf(file scan.File) kernel.InodeKey { return kernel.NewInodeKey(file.Device, file.Inode) }

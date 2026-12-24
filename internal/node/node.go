@@ -53,6 +53,10 @@ type Node struct {
 	// receipts are the nodes' words that they told the owner, by subject.
 	receipts map[string][]pager.Receipt
 	records  map[string]*pager.Record
+	// readUpTo is the store's state that has been read, and reached how far
+	// the sensors' journals go in it.
+	readUpTo <-chan struct{}
+	reached  map[identity.ID]uint64
 	// nodePositions is how far the nodes' journals were read for receipts,
 	// which starts anew with the node.
 	nodePositions map[identity.ID]uint64
@@ -109,8 +113,9 @@ func New(ctx context.Context, options Options) (*Node, error) {
 	n := &Node{
 		Options: options, id: identity.OfPrivate(options.Key), journal: writer, board: link.NewBoard(), started: options.Now(),
 		receipts: map[string][]pager.Receipt{}, records: map[string]*pager.Record{}, digests: map[string]bool{}, silences: map[string]*silence{},
-		behind: map[string]missing{},
-		words:  map[string]view.Words{}, phraseTries: map[string]phrasing{}, phrases: make(chan phrased, 1),
+		behind:  map[string]missing{},
+		reached: map[identity.ID]uint64{},
+		words:   map[string]view.Words{}, phraseTries: map[string]phrasing{}, phrases: make(chan phrased, 1),
 		nodePositions: map[identity.ID]uint64{}, proven: map[identity.ID]bool{},
 		book: answer.NewBook(), changed: make(chan struct{}), links: map[string]LinkState{},
 	}
@@ -164,21 +169,20 @@ func (n *Node) setBook(book *answer.Book) {
 
 // Think goes over everything that is new, once.
 func (n *Node) Think(ctx context.Context) error {
-	if err := n.readOwner(ctx); err != nil {
-		return err
-	}
-	if err := n.readNodes(ctx); err != nil {
-		return err
-	}
-	if err := n.readSensors(ctx); err != nil {
-		return err
+	// Most of the time nothing is new, and only the clock has moved.
+	if changed := n.Store.Changed(); changed != n.readUpTo {
+		if err := errors.Join(n.readOwner(ctx), n.readNodes(ctx)); err != nil {
+			return err
+		}
+		if err := n.readSensors(ctx); err != nil {
+			return err
+		}
+		n.readUpTo = changed
 	}
 	if err := n.tellForks(ctx); err != nil {
 		return err
 	}
-	if err := n.listen(ctx); err != nil {
-		return err
-	}
+	n.listen()
 	if err := n.takeWords(ctx); err != nil {
 		return err
 	}
@@ -288,7 +292,7 @@ func (n *Node) readNodes(ctx context.Context) error {
 		reached, err := n.read(ctx, id, n.nodePositions[id], func(entry journal.Entry) error {
 			var got note
 			if json.Unmarshal(entry.Body, &got) != nil {
-				return nil
+				return nil //nolint:nilerr // Written by a newer version. The rest still counts.
 			}
 			switch {
 			case got.Kind == toldNote && got.Receipt != nil:
@@ -348,6 +352,7 @@ func (n *Node) readSensors(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		n.reached[host.Sensor] = reached
 		if reached == position {
 			continue
 		}

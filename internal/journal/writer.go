@@ -487,7 +487,7 @@ func readHead(folder string) (Head, error) {
 	if json.Unmarshal(content, &head) != nil {
 		// Written without flushing, so a power cut can leave it empty. The
 		// entries themselves are the authority.
-		return Head{}, nil
+		return Head{}, nil //nolint:nilerr
 	}
 	return head, nil
 }

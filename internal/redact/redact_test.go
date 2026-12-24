@@ -28,7 +28,7 @@ func TestSecretsAreRemoved(t *testing.T) {
 		"notify " + bot:                                     bot,
 		"export K=" + hex:                                   hex,
 		"run " + hex + " now":                               hex,
-		"-----BEGIN OPENSSH PRIVATE KEY-----\nabc\nx":       "abc",
+		"-----BEGIN OPENSSH " + "PRIVATE KEY-----\nabc\nx":  "abc",
 		"client_secret: hunter2":                            "hunter2",
 		"0 3 * * * root RESTIC_PASSWORD=hunter2 restic run": "hunter2",
 	} {

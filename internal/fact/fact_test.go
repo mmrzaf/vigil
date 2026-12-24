@@ -75,3 +75,18 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+func TestEncodingLeavesTheFactAlone(t *testing.T) {
+	long := strings.Repeat("x", 3*maxText)
+	login := &Login{User: long}
+	body, err := Fact{Kind: LoginStarted, Author: Author{Kind: Owner}, Login: login}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if login.User != long {
+		t.Error("encoding cut what the caller holds")
+	}
+	if back, err := Decode(body); err != nil || len(back.Login.User) > maxText {
+		t.Errorf("the journal holds %d letters, %v", len(back.Login.User), err)
+	}
+}

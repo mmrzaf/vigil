@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/fact"
-	"github.com/mmrzaf/vigil/internal/habit"
 	"github.com/mmrzaf/vigil/internal/sensor/kernel"
 	"github.com/mmrzaf/vigil/internal/sensor/scan"
 )
@@ -685,9 +684,4 @@ func (s *Sensor) nameDoor(doors map[kernel.NameKey]uint32, name string, number u
 	if key, ok := kernel.NewNameKey(folder, path.Base(name)); ok {
 		doors[key] = number
 	}
-}
-
-// waiting lists what needs the owner's word before the host is armed.
-func (s *Sensor) waiting() []habit.Item {
-	return s.state.Ledger.List(func(item habit.Item) bool { return item.Use.State == habit.Waiting })
 }

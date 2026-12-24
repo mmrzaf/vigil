@@ -356,7 +356,7 @@ func members(ctx context.Context, name, half string, want func(string) bool) (ma
 			if half == "--ctrl-tarfile" {
 				into = io.MultiWriter(sum, &limited{&kept, maxControl})
 			}
-			if _, err := io.Copy(into, reader); err != nil {
+			if _, err := io.Copy(into, reader); err != nil { //nolint:gosec // apt checked the package, and only its digest is kept.
 				failure = err
 				break
 			}

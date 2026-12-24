@@ -212,30 +212,27 @@ const (
 
 // isHiding reports whether a host has long said that its journal goes on
 // further than anyone gets to see.
-func (n *Node) isHiding(ctx context.Context, name string, sensor identity.ID) (bool, error) {
+func (n *Node) isHiding(name string, sensor identity.ID) bool {
 	posted, ok := n.board.Latest(sensor)
 	if !ok {
-		return false, nil
+		return false
 	}
-	head, err := n.Store.Head(ctx, sensor)
-	if err != nil {
-		return false, err
-	}
-	if head.Seq >= posted.Statement.Head.Seq {
+	reached := n.reached[sensor]
+	if reached >= posted.Statement.Head.Seq {
 		delete(n.behind, name)
-		return false, nil
+		return false
 	}
 	// Copying a long journal for the first time takes a while and moves on.
 	stuck, known := n.behind[name]
-	if !known || head.Seq > stuck.reached {
-		stuck = missing{reached: head.Seq, since: n.Now()}
+	if !known || reached > stuck.reached {
+		stuck = missing{reached: reached, since: n.Now()}
 		n.behind[name] = stuck
 	}
-	return n.Now().Sub(stuck.since) >= quietAfter, nil
+	return n.Now().Sub(stuck.since) >= quietAfter
 }
 
 // listen notices hosts that went silent, and those that came back.
-func (n *Node) listen(ctx context.Context) error {
+func (n *Node) listen() {
 	now := n.Now()
 	isolated := n.isIsolated()
 	for name, host := range n.Book().Hosts {
@@ -248,10 +245,7 @@ func (n *Node) listen(ctx context.Context) error {
 			limit = stoppedAfter
 		}
 		quiet := n.silences[name]
-		hides, err := n.isHiding(ctx, name, host.Sensor)
-		if err != nil {
-			return err
-		}
+		hides := n.isHiding(name, host.Sensor)
 		if now.Sub(heard) < limit && !hides {
 			if quiet != nil && quiet.back.IsZero() {
 				quiet.back = now
@@ -282,7 +276,6 @@ func (n *Node) listen(ctx context.Context) error {
 			delete(n.silences, name)
 		}
 	}
-	return nil
 }
 
 // isIsolated reports whether a laptop has no link at all. A laptop goes to

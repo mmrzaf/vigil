@@ -213,7 +213,7 @@ func (a Answer) Check() error {
 
 func checkName(name string) error {
 	for _, r := range name {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '.' {
 			return errors.New("a host's name may hold small letters, digits, dots and dashes")
 		}
 	}

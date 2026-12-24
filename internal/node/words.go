@@ -88,7 +88,7 @@ func (n *Node) takeWords(ctx context.Context) error {
 			had := n.phraseTries[got.key]
 			n.phraseTries[got.key] = phrasing{tries: had.tries + 1, after: n.Now().Add(phraseAgain)}
 			n.Log.Warn("a story stays without words", "story", got.key, "error", got.err)
-			return nil
+			return nil //nolint:nilerr // A story without words is as good a story.
 		}
 		delete(n.phraseTries, got.key)
 		n.words[got.key] = view.Words{Text: got.text, Weight: got.weight, At: n.Now()}

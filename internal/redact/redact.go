@@ -10,7 +10,7 @@ import (
 const mark = "[hidden]"
 
 // secretName matches the name of something that holds a secret.
-const secretName = `[A-Za-z0-9_.-]*(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth(?:orization)?|cookie|dsn)[A-Za-z0-9_.-]*`
+const secretName = `[A-Za-z0-9_.-]*(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth(?:orization)?|cookie|dsn)[A-Za-z0-9_.-]*` //nolint:gosec // A pattern, not a secret.
 
 var (
 	assigned = regexp.MustCompile(`(?i)(` + secretName + `)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;&|]+)`)

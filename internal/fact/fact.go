@@ -469,9 +469,18 @@ const (
 )
 
 // Encode returns the fact as it is kept in a journal, with over-long text cut.
+// The fact itself stays as it is: others may hold parts of it.
 func (f Fact) Encode() (json.RawMessage, error) {
-	f.trim()
-	body, err := json.Marshal(f)
+	whole, err := json.Marshal(f)
+	if err != nil {
+		return nil, fmt.Errorf("encode a fact: %w", err)
+	}
+	var own Fact
+	if err := json.Unmarshal(whole, &own); err != nil {
+		return nil, fmt.Errorf("encode a fact: %w", err)
+	}
+	own.trim()
+	body, err := json.Marshal(own)
 	if err != nil {
 		return nil, fmt.Errorf("encode a fact: %w", err)
 	}

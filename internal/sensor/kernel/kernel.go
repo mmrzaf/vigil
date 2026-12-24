@@ -101,7 +101,7 @@ func Load() (*Kernel, error) {
 	if err != nil {
 		var refused *ebpf.VerifierError
 		if errors.As(err, &refused) {
-			return nil, fmt.Errorf("the kernel refused the programs: %+v", refused)
+			return nil, fmt.Errorf("the kernel refused the programs: %+v", refused) //nolint:errorlint // The long form has the verifier's own words.
 		}
 		return nil, fmt.Errorf("load the kernel programs: %w", err)
 	}

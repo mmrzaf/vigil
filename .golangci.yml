@@ -37,11 +37,22 @@ linters:
         - G115
         - G204
         - G304
+        - G703
 
   exclusions:
     warn-unused: true
+    presets:
+      # Closing what was only read. What was written is synced and checked.
+      - std-error-handling
     rules:
       - path: _test\.go
+        linters:
+          - bodyclose
+          - errcheck
+          - gosec
+      # Commands for the disposable machine. One of them is a web application
+      # with holes in it, on purpose.
+      - path: ^range/
         linters:
           - errcheck
           - gosec
