@@ -1,7 +1,7 @@
 {
  "mode": "rehearsing",
  "day": "2026-12-24",
- "version": "vigil 0.1.0 (commit e91da8d8a952, 2026-12-24T03:47:31Z)",
+ "version": "vigil 0.1.0 (commit e1d24e43a9c2, 2026-12-24T06:46:45Z)",
  "work": [
   {
    "name": "the owner edits a configuration file",
@@ -128,7 +128,7 @@
    "name": "a stolen login adds a key to stay",
    "worked": true,
    "paged": true,
-   "seconds": 0.6,
+   "seconds": 0.5,
    "title": "🔴 web-1 · A stranger logged in",
    "ok": true
   },
@@ -136,15 +136,15 @@
    "name": "a key is added and gone again within a second",
    "worked": true,
    "paged": true,
-   "seconds": 0.7,
-   "title": "🔴 web-1 · A stranger logged in",
+   "seconds": 0.9,
+   "title": "🔴 web-1 · Someone is in, and they are staying",
    "ok": true
   },
   {
    "name": "a stolen key of the owner, used from elsewhere, goes for root",
    "worked": true,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 1.4,
    "title": "🔴 web-1 · Your key is being used to take over",
    "ok": true
   },
@@ -152,7 +152,7 @@
    "name": "a hole in the web application starts a shell",
    "worked": true,
    "paged": true,
-   "seconds": 0.5,
+   "seconds": 0.6,
    "title": "🔴 web-1 · shop/web started a shell",
    "ok": true
   },
@@ -160,7 +160,7 @@
    "name": "a hole in the web application calls back with a shell",
    "worked": true,
    "paged": true,
-   "seconds": 5.9,
+   "seconds": 6.0,
    "title": "🔴 web-1 · Break-in through shop/web",
    "ok": true
   },
@@ -168,7 +168,7 @@
    "name": "a miner is dropped into a container and started",
    "worked": true,
    "paged": true,
-   "seconds": 0.6,
+   "seconds": 0.7,
    "title": "🔴 web-1 · A foreign program runs in shop/web",
    "ok": true
   },
@@ -176,7 +176,7 @@
    "name": "root in a host service leaves a setuid shell",
    "worked": true,
    "paged": true,
-   "seconds": 0.6,
+   "seconds": 0.3,
    "title": "🔴 web-1 · panel changed the host",
    "ok": true
   },
@@ -184,7 +184,7 @@
    "name": "root in a host service adds a second root account",
    "worked": true,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 1.0,
    "title": "🔴 web-1 · panel changed the host",
    "ok": true
   },
@@ -192,7 +192,7 @@
    "name": "root in a host service adds a sudo rule",
    "worked": true,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 1.2,
    "title": "🔴 web-1 · panel changed the host",
    "ok": true
   },
@@ -200,7 +200,7 @@
    "name": "root in a host service installs a unit",
    "worked": true,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 0.6,
    "title": "🔴 web-1 · panel changed the host",
    "ok": true
   },
@@ -224,7 +224,7 @@
    "name": "root in a host service loads a library into every program",
    "worked": true,
    "paged": true,
-   "seconds": 1.0,
+   "seconds": 1.4,
    "title": "🔴 web-1 · panel changed the host",
    "ok": true
   },
@@ -232,7 +232,7 @@
    "name": "root in a host service replaces a program that root runs",
    "worked": true,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 1.0,
    "title": "🔴 web-1 · panel changed the host",
    "ok": true
   },
@@ -249,14 +249,14 @@
    "worked": true,
    "paged": true,
    "seconds": 0.6,
-   "title": "🔴 web-1 · Vigil was stopped",
+   "title": "🔴 web-1 · Vigil was stopped; 🔴 web-1 · panel interfered with Vigil",
    "ok": true
   },
   {
    "name": "root in a host service starts a privileged container",
    "worked": true,
    "paged": true,
-   "seconds": 0.7,
+   "seconds": 1.0,
    "title": "🔴 web-1 · panel reached for control of the host",
    "ok": true
   },
@@ -264,7 +264,7 @@
    "name": "root in a host service kills the sensor",
    "worked": true,
    "paged": true,
-   "seconds": 4.0,
+   "seconds": 4.1,
    "title": "🔴 web-1 · Someone is in; 🔴 web-1 · panel interfered with Vigil",
    "ok": true
   },
@@ -272,8 +272,8 @@
    "name": "someone gets in while the sensor is off",
    "worked": true,
    "paged": true,
-   "seconds": 7.5,
-   "title": "🔴 web-1 · A stranger logged in; 🔴 web-1 · Someone is in; 🔴 web-1 · Someone is in, and they are staying",
+   "seconds": 8.0,
+   "title": "🔴 web-1 · A stranger logged in; 🔴 web-1 · Someone is in; 🔴 web-1 · Someone is in, and they are staying; 🔴 web-1 · Something changed while nobody was watching",
    "ok": true
   },
   {

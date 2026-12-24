@@ -1,7 +1,7 @@
 {
  "mode": "care",
  "day": "2026-12-24",
- "version": "vigil 0.1.0 (commit e91da8d8a952, 2026-12-24T03:47:31Z)",
+ "version": "vigil 0.1.0 (commit e1d24e43a9c2, 2026-12-24T06:46:45Z)",
  "care": [
   {
    "name": "the doctor finds nothing wrong",
