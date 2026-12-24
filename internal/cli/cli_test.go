@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/answer"
+	"github.com/mmrzaf/vigil/internal/fact"
 	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/sensor"
+	"github.com/mmrzaf/vigil/internal/view"
 )
 
 const debianPAM = `# PAM configuration for the Secure Shell service
@@ -185,5 +187,31 @@ func TestARecoveryCodeIsKeptForTheSameHost(t *testing.T) {
 	p.close()
 	if !has("web-1", first) || has("web-1", second) || has("db-1", first) {
 		t.Error("the code is not kept for this host alone")
+	}
+}
+
+// A rule is said to be set when the host has said so, and not before.
+func TestARuleIsSetWhenTheHostSaysSo(t *testing.T) {
+	said := func(author fact.AuthorKind, rule fact.Rule, text string) view.Line {
+		return view.Line{Fact: fact.Fact{Kind: fact.RuleSet, Author: fact.Author{Kind: author}, Rule: rule, Text: text}}
+	}
+	all := answer.Answer{Kind: answer.SetRule, Mode: answer.Armed}
+	doors, reach := all, all
+	doors.Rule, reach.Rule = fact.RuleDoors, fact.RuleReach
+	for name, c := range map[string]struct {
+		asked []answer.Answer
+		lines []view.Line
+		want  bool
+	}{
+		"nothing yet":          {[]answer.Answer{all}, nil, false},
+		"every rule":           {[]answer.Answer{all}, []view.Line{said(fact.Owner, "", "every rule is armed")}, true},
+		"the other way":        {[]answer.Answer{all}, []view.Line{said(fact.Owner, "", "every rule is rehearsing")}, false},
+		"one of two":           {[]answer.Answer{doors, reach}, []view.Line{said(fact.Owner, fact.RuleDoors, "doors is armed")}, false},
+		"both":                 {[]answer.Answer{doors, reach}, []view.Line{said(fact.Owner, fact.RuleReach, "reach is armed"), said(fact.Owner, fact.RuleDoors, "doors is armed")}, true},
+		"Vigil's own decision": {[]answer.Answer{all}, []view.Line{said(fact.System, "", "every rule is armed")}, false},
+	} {
+		if got := areSet(c.asked, c.lines); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

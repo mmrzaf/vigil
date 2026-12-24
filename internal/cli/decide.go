@@ -150,12 +150,16 @@ func runOrder(kind answer.Kind) func(context.Context, []string, streams) error {
 				return err
 			}
 		}
+		known, err := d.known(ctx, one.Host)
+		if err != nil {
+			return err
+		}
 		if err := d.decide(ctx, answer.Answer{
 			Kind: kind, Host: one.Host, Story: one.ID, Origin: one.Author.Origin, Until: time.Now().Add(orderLasts),
 		}); err != nil {
 			return err
 		}
-		return d.await(ctx, s.out, one.Host, one.ID)
+		return d.await(ctx, s.out, one.Host, known, one.ID)
 	}
 }
 
@@ -184,12 +188,24 @@ func explainUndo(out io.Writer, s *story.Story, confirm bool) (bool, error) {
 // awaitFor is how long a command waits to hear what the host did.
 const awaitFor = 20 * time.Second
 
+// known returns how far a host's journal has come here. What the host says
+// about an order comes after that. The time says nothing: clocks differ.
+func (d *desk) known(ctx context.Context, host string) (uint64, error) {
+	head, err := d.store.Head(ctx, d.view.Book.Hosts[host].Sensor)
+	return head.Seq, err
+}
+
+// said returns what a host has said since then.
+func (d *desk) said(ctx context.Context, host string, known uint64, match func(fact.Fact) bool) ([]view.Line, error) {
+	lines, err := d.view.Log(ctx, host, time.Now().Add(-24*time.Hour), time.Now().Add(24*time.Hour), match)
+	return slices.DeleteFunc(lines, func(l view.Line) bool { return l.Seq <= known }), err
+}
+
 // await waits for the host's word that it did what it was told.
-func (d *desk) await(ctx context.Context, out io.Writer, host, storyID string) error {
+func (d *desk) await(ctx context.Context, out io.Writer, host string, known uint64, storyID string) error {
 	fmt.Fprintf(out, "Signed. Waiting for %s …\n", host)
-	since := time.Now().Add(-time.Second)
 	for deadline := time.Now().Add(awaitFor); time.Now().Before(deadline); {
-		lines, err := d.view.Log(ctx, host, since, time.Now().Add(time.Hour), func(f fact.Fact) bool {
+		lines, err := d.said(ctx, host, known, func(f fact.Fact) bool {
 			return f.Story == storyID && (f.Kind == fact.StoryFrozen || f.Kind == fact.StoryThawed || f.Kind == fact.StoryUndone || f.Kind == fact.AnswerApplied)
 		})
 		if err != nil {
@@ -246,8 +262,18 @@ func runRules(mode answer.Mode) func(context.Context, []string, streams) error {
 		if mode == answer.Armed && !*confirm {
 			return d.beforeArming(ctx, s.out, host, words)
 		}
+		known, err := d.known(ctx, host)
+		if err != nil {
+			return err
+		}
 		if err := d.decide(ctx, answers...); err != nil {
 			return err
+		}
+		if heard, err := d.awaitRules(ctx, host, known, answers); err != nil {
+			return err
+		} else if !heard {
+			fmt.Fprintf(s.out, "%s has not confirmed it, so it goes on as before. It will change as soon as it hears of this. See: vigil\n", host)
+			return nil
 		}
 		fmt.Fprintf(s.out, "%s: %s\n", host, map[answer.Mode]string{
 			answer.Armed:      "what is not normal is refused from now on.\nTo go back: vigil rehearse " + host,
@@ -255,6 +281,29 @@ func runRules(mode answer.Mode) func(context.Context, []string, streams) error {
 		}[mode])
 		return nil
 	}
+}
+
+// awaitRules waits until a host has set the rules it was told to.
+func (d *desk) awaitRules(ctx context.Context, host string, known uint64, answers []answer.Answer) (bool, error) {
+	for deadline := time.Now().Add(awaitFor); time.Now().Before(deadline) && ctx.Err() == nil; wait(ctx, 100*time.Millisecond) {
+		lines, err := d.said(ctx, host, known, func(f fact.Fact) bool { return f.Kind == fact.RuleSet })
+		if err != nil || areSet(answers, lines) {
+			return err == nil, err
+		}
+	}
+	return false, ctx.Err()
+}
+
+// areSet reports whether a host has confirmed every rule.
+func areSet(answers []answer.Answer, lines []view.Line) bool {
+	for _, a := range answers {
+		if !slices.ContainsFunc(lines, func(l view.Line) bool {
+			return l.Fact.Author.Kind == fact.Owner && l.Fact.Rule == a.Rule && strings.HasSuffix(l.Fact.Text, " is "+string(a.Mode))
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 const wholeWeek = 7 * 24 * time.Hour

@@ -46,12 +46,16 @@ func runProve(ctx context.Context, args []string, s streams) error {
 	if *accept {
 		return d.vouch(ctx, s.out, host)
 	}
+	known, err := d.known(ctx, host)
+	if err != nil {
+		return err
+	}
 	number, err := d.decideNumbered(ctx, answer.Answer{Kind: answer.Prove, Host: host, Contents: *deep, Until: time.Now().Add(orderLasts)})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(s.err, "Signed. %s is comparing its files with its packages …\n", host)
-	proof, err := d.awaitProof(ctx, host, number)
+	proof, err := d.awaitProof(ctx, host, known, number)
 	if err != nil {
 		return err
 	}
@@ -67,14 +71,13 @@ func runProve(ctx context.Context, args []string, s streams) error {
 }
 
 // awaitProof waits for the host's answer.
-func (d *desk) awaitProof(ctx context.Context, host string, number uint64) (*view.Proof, error) {
-	since := time.Now().Add(-time.Second)
+func (d *desk) awaitProof(ctx context.Context, host string, known, number uint64) (*view.Proof, error) {
 	for deadline := time.Now().Add(proveFor); time.Now().Before(deadline) && ctx.Err() == nil; wait(ctx, 500*time.Millisecond) {
 		proof, err := d.view.Proof(ctx, host, number)
 		if err != nil || proof != nil {
 			return proof, err
 		}
-		refused, err := d.view.Log(ctx, host, since, time.Now().Add(time.Hour), func(f fact.Fact) bool {
+		refused, err := d.said(ctx, host, known, func(f fact.Fact) bool {
 			return f.Kind == fact.AnswerApplied && f.Outcome == fact.Refused && strings.HasPrefix(f.Text, "prove")
 		})
 		if err != nil {
