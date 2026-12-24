@@ -112,7 +112,12 @@ func (d *desk) readAhead(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	reader := journal.OpenReader(d.place.answers, head.Seq)
+	return readDecisions(d.place.answers, d.cfg.Owner, head.Seq, d.view.Book)
+}
+
+// readDecisions adds what the owner signed after an entry to a book.
+func readDecisions(folder string, owner identity.ID, after uint64, book *answer.Book) error {
+	reader := journal.OpenReader(folder, after)
 	defer reader.Close()
 	for {
 		entries, err := reader.Next(500)
@@ -123,12 +128,12 @@ func (d *desk) readAhead(ctx context.Context) error {
 			return err
 		}
 		for _, signed := range entries {
-			entry, err := journal.Open(d.cfg.Owner, signed)
+			entry, err := journal.Open(owner, signed)
 			if err != nil {
 				return fmt.Errorf("read your decisions: %w", err)
 			}
 			if a, err := answer.Decode(entry.Body); err == nil {
-				d.view.Book.Apply(entry.At, a)
+				book.Apply(entry.At, a)
 			}
 		}
 	}

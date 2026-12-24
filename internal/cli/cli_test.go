@@ -2,11 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mmrzaf/vigil/internal/answer"
+	"github.com/mmrzaf/vigil/internal/identity"
+	"github.com/mmrzaf/vigil/internal/sensor"
 )
 
 const debianPAM = `# PAM configuration for the Secure Shell service
@@ -142,5 +147,43 @@ func TestWhoRunsACommandAsRoot(t *testing.T) {
 		if got := strings.TrimSpace(out.String()); got != want {
 			t.Errorf("ran %q, want %q", got, want)
 		}
+	}
+}
+
+// Setting a host up again gives it a new version, and the recovery code the
+// owner wrote down stays. A host that was installed anew needs another one.
+func TestARecoveryCodeIsKeptForTheSameHost(t *testing.T) {
+	newKey := func() ed25519.PrivateKey {
+		_, key, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	key := newKey()
+	where := place{folder: t.TempDir(), answers: t.TempDir()}
+	owner, first, second := identity.OfPrivate(key), identity.OfPrivate(newKey()), identity.OfPrivate(newKey())
+	has := func(name string, writer identity.ID) bool {
+		t.Helper()
+		got, err := hasRecovery(where, owner, name, Report{Sensor: writer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if has("web-1", first) {
+		t.Error("a code before anything was decided")
+	}
+	p, err := newPen(where, key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.sign(answer.Answer{Kind: answer.AddHost, Host: "web-1", Sensor: first, Node: second},
+		answer.Answer{Kind: answer.SetRecovery, Host: "web-1", Recovery: sensor.DigestOfCode("a-code")}); err != nil {
+		t.Fatal(err)
+	}
+	p.close()
+	if !has("web-1", first) || has("web-1", second) || has("db-1", first) {
+		t.Error("the code is not kept for this host alone")
 	}
 }

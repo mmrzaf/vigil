@@ -612,7 +612,9 @@ def _(lab):
     if left.strip() != "inactive" or lab.owner("sudo id -u").stdout.strip() != "0":
         raise Failed("something is left behind: " + left)
     lab.owner("sudo dpkg -i /root/vigil.deb", check=True)
-    lab.vigil("enroll", "web-1", "web-1", "--confirm")
+    # The code that the owner wrote down goes on working.
+    if "Recovery code:" in lab.vigil("enroll", "web-1", "web-1", "--confirm"):
+        raise Failed("setting it up again made another recovery code")
     return bool(until(lambda: heard(lab) < 15, 60)) and works(lab)
 
 
@@ -715,6 +717,16 @@ def _(lab):
               "&& mv /etc/sudoers.d/.new /etc/sudoers.d/90-cloud-init-users\"; done", check=True)
     time.sleep(1)
     return lab.root("cat /var/lib/panel/failed").stdout.strip() == "" and lab.root("ls /var/lib/panel | wc -l").stdout.strip() == "3001"
+
+
+@work("Vigil keeps its own records")
+def _(lab):
+    # What it saves is no news. Writing that down would be the next thing to
+    # save, without end.
+    count = lambda: lab.vigil("log", "web-1", "--since", "3h", "--all").count(" vigil-sensor ")
+    before = count()
+    time.sleep(25)
+    return count() == before
 
 
 @work("logs are rotated")

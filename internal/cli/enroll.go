@@ -22,6 +22,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/answer"
 	"github.com/mmrzaf/vigil/internal/config"
 	"github.com/mmrzaf/vigil/internal/fact"
+	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/sensor"
 	"github.com/mmrzaf/vigil/internal/sensor/scan"
@@ -235,7 +236,14 @@ func enroll(ctx context.Context, s streams, where place, settings config.Config,
 	}
 	fmt.Fprintln(s.out, "  a second login works")
 
-	code := newRecoveryCode()
+	// Setting a host up again is how it gets a new version. The code the owner
+	// wrote down has to go on working.
+	code := ""
+	if known, err := hasRecovery(where, settings.Owner, name, report); err != nil {
+		return err
+	} else if !known {
+		code = newRecoveryCode()
+	}
 	if err := welcome(ctx, where, name, report, key, code); err != nil {
 		return err
 	}
@@ -264,7 +272,19 @@ func makeLinkKey(ctx context.Context, where place) (string, error) {
 	return key, nil
 }
 
-// welcome signs that a host belongs to the owner.
+// hasRecovery reports whether the owner has a recovery code for this very
+// host already.
+func hasRecovery(where place, owner identity.ID, name string, report Report) (bool, error) {
+	book := answer.NewBook()
+	if err := readDecisions(where.answers, owner, 0, book); err != nil {
+		return false, err
+	}
+	host := book.Hosts[name]
+	return host != nil && host.Recovery != "" && host.Sensor == report.Sensor, nil
+}
+
+// welcome signs that a host belongs to the owner. Without a code the one it
+// has stays.
 func welcome(ctx context.Context, where place, name string, report Report, linkKey, code string) error {
 	p, err := takePen(ctx, where)
 	if err != nil {
@@ -277,8 +297,10 @@ func welcome(ctx context.Context, where place, name string, report Report, linkK
 	}
 	answers := []answer.Answer{
 		{Kind: answer.AddHost, Host: name, Sensor: report.Sensor, Node: report.Node},
-		{Kind: answer.SetRecovery, Host: name, Recovery: sensor.DigestOfCode(code)},
 		{Kind: answer.ApproveKey, Key: link, Name: "laptop link", Role: answer.Laptop},
+	}
+	if code != "" {
+		answers = append(answers, answer.Answer{Kind: answer.SetRecovery, Host: name, Recovery: sensor.DigestOfCode(code)})
 	}
 	if report.Yours != "" {
 		answers = append(answers, answer.Answer{Kind: answer.ApproveKey, Key: report.Yours, Name: nameOf(report), Role: answer.Person})
@@ -338,7 +360,11 @@ func addLinkHere(where place, name, destination string) error {
 
 func printWelcome(out io.Writer, name string, report Report, code string) {
 	fmt.Fprintf(out, "\n%s is protected and rehearsing: it records what it would refuse, and refuses nothing.\n", name)
-	fmt.Fprintf(out, "\nRecovery code: %s\nKeep it away from this laptop. If you are ever held back on %s, run there: vigil recover\n", code, name)
+	if code == "" {
+		fmt.Fprintln(out, "\nThe recovery code you have stays the same.")
+	} else {
+		fmt.Fprintf(out, "\nRecovery code: %s\nKeep it away from this laptop. If you are ever held back on %s, run there: vigil recover\n", code, name)
+	}
 	if report.Yours == "" {
 		fmt.Fprintln(out, "\nIt is not clear which key you logged in with. Approve yours: vigil key approve <key> laptop")
 	}
