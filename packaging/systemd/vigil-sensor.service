@@ -1,0 +1,49 @@
+[Unit]
+Description=Vigil sensor: knows who acts on this host and refuses what does not belong
+Documentation=https://github.com/mmrzaf/vigil
+ConditionPathExists=/etc/vigil/vigil.toml
+After=local-fs.target systemd-journald.service
+# Logins are labelled from the first one on.
+Before=ssh.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/vigil sensor
+Restart=always
+RestartSec=2
+# The rules let go 60 seconds after the last sign of life. A sensor that hangs
+# is started again before that.
+WatchdogSec=45
+TimeoutStartSec=5min
+RuntimeDirectory=vigil vigil-recover
+RuntimeDirectoryMode=0755
+UMask=0027
+
+# It must stay alive when the host runs out of memory, and must not be what
+# makes that happen.
+OOMScoreAdjust=-900
+MemoryMin=24M
+MemoryHigh=96M
+MemoryMax=192M
+TasksMax=64
+
+# Root, without what root can do beyond its work.
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_PTRACE CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_SYS_RESOURCE
+NoNewPrivileges=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service bpf pidfd_open
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

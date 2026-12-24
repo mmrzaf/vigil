@@ -10,21 +10,33 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Stranger**: the author of a login whose key the owner has not approved, or whose approved key came from a place nobody has confirmed. *Avoid:* attacker, unknown user.
 
+**Robot**: a login that is not a person: a tunnel, a backup, Vigil's own link. It is approved by its key and has habits like a service. *Avoid:* machine user, bot, system account.
+
 **Service**: a systemd unit or a container that runs on the host. *Avoid:* app, workload, process group.
 
 **Deployer**: a service the owner allows to change containers, such as a pipeline worker. *Avoid:* CI, runner.
 
-**Door**: a file or folder that decides who can get in or what runs later: keys, accounts, sudo rules, login configuration, units, scheduled jobs, programs on the path. *Avoid:* sensitive file, asset.
+**Door**: a file or folder that decides who can get in or what somebody trusted will run later: keys, accounts, sudo rules, login configuration, units, scheduled jobs, programs. *Avoid:* sensitive file, asset.
+
+**Tree**: a folder in which no service has any business, however deep, such as `/usr`.
 
 **Guarded socket**: a local socket that can make a trusted process act for the caller, such as Docker's or systemd's.
 
 **Habit**: something a service has been seen to do and may keep doing: a program it runs, a guarded socket it uses, whether it talks to the internet. *Avoid:* baseline, profile, whitelist.
+
+**Phase**: the part of a service's life a program habit belongs to: while it starts, while it runs, or when it is asked to from outside, as `docker exec` does.
+
+**Settling**: the hour after a service is new or has a new image, in which ordinary news is recorded and not refused.
+
+**Power**: something that gives a service control of the host by itself, such as loading kernel code or mounting.
 
 **Rule**: one kind of refusal the kernel can make. A rule is *off*, *rehearsing* or *armed*. *Avoid:* policy, detection.
 
 **Rehearsing**: a rule records what it would have refused and refuses nothing.
 
 **Armed**: a rule refuses.
+
+**Resting**: a rule is armed and refuses nothing for now, because the sensor does not have what the rule goes by. *Avoid:* disabled, degraded.
 
 **Fact**: one thing that happened on a host, or was refused, with its author. *Avoid:* event, log line, observation.
 
@@ -36,10 +48,14 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Link**: the connection over which two nodes copy each other's journals.
 
-**Story**: everything one author did in one go, with one verdict. *Avoid:* incident, alert, finding.
+**Story**: everything one author did in one go, with one verdict. *Avoid:* incident, alert.
 
 **Verdict**: what a story deserves: *quiet* (recorded), *notice* (a silent message) or *page* (a message that makes a sound).
 
 **Answer**: a decision signed by the owner, such as "that was me" or "arm this rule". *Avoid:* command, approval, acknowledgement.
 
-**Place**: the network a login came from. A place is known once the owner confirms it.
+**Place**: the network a login came from. A place is known once the owner confirms it, and for as long as the laptop's own link comes from there. After a restart the laptop has two minutes to come back.
+
+**Proof**: a host compared with its packages. What it cannot explain is a **finding**, and the owner can **vouch** for one.
+
+**Range**: the disposable machine on which Vigil is attacked and put to ordinary work before a release.

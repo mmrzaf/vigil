@@ -1,0 +1,62 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - nilerr
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unconvert
+    - unused
+    - wastedassign
+
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (io.Closer).Close
+        - (*os.File).Close
+    gosec:
+      excludes:
+        # Vigil's job is to read files and run fixed programs whose paths it
+        # works out itself. Integer conversions are checked where they matter.
+        - G104
+        - G115
+        - G204
+        - G304
+        - G703
+
+  exclusions:
+    warn-unused: true
+    presets:
+      # Closing what was only read. What was written is synced and checked.
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - bodyclose
+          - errcheck
+          - gosec
+      # Commands for the disposable machine. One of them is a web application
+      # with holes in it, on purpose.
+      - path: ^range/
+        linters:
+          - errcheck
+          - gosec
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

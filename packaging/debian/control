@@ -1,0 +1,14 @@
+Package: vigil
+Version: @VERSION@
+Architecture: amd64
+Maintainer: The Vigil authors <vigil@example.invalid>
+Installed-Size: @SIZE@
+Depends: openssh-client, systemd
+Recommends: openssh-server
+Section: admin
+Priority: optional
+Homepage: https://github.com/mmrzaf/vigil
+Description: makes break-ins on a few Linux servers fail
+ Vigil knows who every process on a server acts for, refuses what does not
+ belong inside the kernel, and can say who changed what. Install it on your
+ laptop and enroll servers from there; nothing starts by itself.

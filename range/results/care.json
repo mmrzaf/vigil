@@ -1,0 +1,103 @@
+{
+ "mode": "care",
+ "day": "2026-12-24",
+ "version": "vigil 0.1.0 (commit 968ec74ca38a, 2026-12-24T11:59:39Z)",
+ "care": [
+  {
+   "name": "the doctor finds nothing wrong",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "an intruder is paused and let go on",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "what an intruder changed is put back",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the recovery code lets the owner back in",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the host proves itself, by its own lists and by the packages",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the sensor is killed",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the sensor hangs",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the sensor is stopped in order",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the sensor is gone for good",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the disk is full",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the memory runs out",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the sensor's memory is overwritten",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the login helper is lost",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the journal is overwritten",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the package takes over, is upgraded and is removed",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "two servers watch each other",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  }
+ ]
+}

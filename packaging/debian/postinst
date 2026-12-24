@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    systemd-sysusers vigil.conf
+    # A server that was set up from a laptop has units of its own, which would
+    # hide those of the package.
+    again=
+    for unit in vigil-sensor.service vigil-node.service; do
+        if grep -qs '^# Written by vigil setup' "/etc/systemd/system/$unit"; then
+            rm -f "/etc/systemd/system/$unit" "/etc/systemd/system/multi-user.target.wants/$unit"
+            again="$again $unit"
+        fi
+    done
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        # shellcheck disable=SC2086 # Several names, without spaces in them.
+        [ -z "$again" ] || systemctl enable --quiet $again
+        # Only a server that is set up runs anything. The settings stay when
+        # the package is removed, and the login helper's line does not. The
+        # rules let go while the sensor restarts and take hold again when it is
+        # back.
+        if grep -qs '^session.*/usr/bin/vigil session' /etc/pam.d/sshd; then
+            systemctl restart vigil-sensor.service vigil-node.service
+        elif [ -e /etc/vigil/vigil.toml ]; then
+            echo "Vigil is installed and not running. To protect this server again, run vigil enroll on your laptop."
+        fi
+    fi
+fi
