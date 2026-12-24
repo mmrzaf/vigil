@@ -133,8 +133,9 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 		s.noteProgram(name, k)
 	}
 	// On the first day whatever a service needs is what it has always
-	// needed. The owner sees the list before arming. A sensor that lost its
-	// memory on an armed host has a first day too, and learns nothing by it.
+	// needed. The owner sees the list before arming, and once a rule is armed
+	// nothing more is learned this way. After its memory was lost the sensor
+	// has a first day again, with the rules at rest until the owner has looked.
 	if news == habit.NowWaiting && s.isFirstDay() && !s.isArmed(ruleOf(h.Kind)) && !habit.Suspicious(f) {
 		s.state.Ledger.Allow(name, h, s.Now())
 		s.state.Ledger.Services[name].Uses[h.String()].State = habit.Learned

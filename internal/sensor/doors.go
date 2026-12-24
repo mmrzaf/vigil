@@ -284,13 +284,13 @@ func (s *Sensor) asKnownNow(t *touch) *touch {
 	if err != nil {
 		return t
 	}
-	l := s.state.Logins[origin]
-	if l == nil || l.Author.Kind == t.author.Kind {
+	author, ok := s.whoLoggedIn(origin)
+	if !ok || author.Kind == t.author.Kind {
 		return t
 	}
 	corrected := *t
-	corrected.author = l.Author
-	if l.Author.Kind == fact.Owner {
+	corrected.author = author
+	if author.Kind == fact.Owner {
 		corrected.outcome, corrected.rule = fact.Seen, ""
 	}
 	return &corrected

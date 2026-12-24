@@ -439,8 +439,8 @@ func (s *Sensor) authorOf(ctx context.Context, a kernel.Author, group string) fa
 	if a.Kind == kernel.AuthorSystem {
 		return fact.Author{Kind: fact.System}
 	}
-	if l := s.state.Logins[a.Origin]; l != nil {
-		return l.Author
+	if author, ok := s.whoLoggedIn(a.Origin); ok {
+		return author
 	}
 	if a.Kind == kernel.AuthorOwner || a.Kind == kernel.AuthorStranger {
 		return fact.Author{Kind: fact.Stranger, Origin: originName(a.Origin)}

@@ -1309,8 +1309,9 @@ func TestAReplacedDoorIsNotGuardedByItsOldNumber(t *testing.T) {
 	}
 }
 
-// Losing its memory does not make an armed host a new one.
-func TestAnArmedHostHasNoFirstDay(t *testing.T) {
+// On its first day a service gets what it needs without a question. Once the
+// owner has armed the host, trying twice is no way to get it.
+func TestOnceArmedTheFirstDayTeachesNothing(t *testing.T) {
 	w := newWorld(t).start()
 	w.enrol()
 	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
@@ -1449,5 +1450,30 @@ func TestWhatANewUnitDoesIsLearnedAndNotToldAgain(t *testing.T) {
 	w.saw(trusted)
 	if got := len(w.facts()); got != before {
 		t.Errorf("the system's own work is news: %+v", w.facts()[before:])
+	}
+}
+
+// A command over SSH is over before its last change is written down.
+func TestALoginThatEndedKeepsItsName(t *testing.T) {
+	w := newWorld(t)
+	w.write("/etc/sudoers.d/deploy", "# 0\n")
+	w.start()
+	w.enrol()
+	known, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "198.51.100.9", known))
+	label := w.kernel.authors[620]
+	label.Flags = 0
+	w.exit(620)
+	w.pass(6 * time.Second)
+	w.one(fact.LoginEnded)
+	w.write("/etc/sudoers.d/deploy", "# 1\n")
+	w.saw(door(label, kernel.DoorOpened, 4, kernel.OutcomeSeen, "/etc/sudoers.d", "deploy"))
+	w.pass(2 * time.Second)
+	if f := w.one(fact.DoorChanged); f.Author.Kind != fact.Owner || f.Author.Name != "laptop" {
+		t.Errorf("changed by %+v", f.Author)
+	}
+	w.pass(rememberedFor + time.Minute)
+	if len(w.sensor.state.Departed) != 0 {
+		t.Error("logins that ended are kept for good")
 	}
 }

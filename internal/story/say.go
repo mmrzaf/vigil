@@ -84,7 +84,10 @@ func phrase(f fact.Fact) (done, attempt string) {
 	case fact.RuleSet:
 		return "Changed a rule: " + show(f.Text), "change a rule"
 	case fact.RulesRest:
-		return "Some rules refuse nothing for now" + reason(f.Text), "let the rules go"
+		if f.Rule == fact.RuleStranger {
+			return "Strangers are not refused, because nobody can tell who logs in" + reason(f.Text), "let the rules go"
+		}
+		return "Services are not held to what is normal" + reason(f.Text), "let the rules go"
 	case fact.AnswerApplied:
 		return "Applied your answer: " + show(f.Text), "apply an answer"
 	case fact.AnswerRefused:

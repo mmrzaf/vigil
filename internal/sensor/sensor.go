@@ -146,6 +146,8 @@ type state struct {
 	Numbers   map[string]uint32 `json:"numbers"`
 	Logins    map[uint64]*login `json:"logins"`
 	LastLogin uint64            `json:"last_login"`
+	// Departed has the logins that ended a short while ago.
+	Departed map[uint64]departed `json:"departed"`
 	// Beside has where the owner's laptop was connected from, and when last.
 	Beside     map[netip.Addr]time.Time `json:"beside"`
 	Files      scan.Snapshot            `json:"files"`
@@ -215,6 +217,9 @@ func (st *state) fill() {
 	}
 	if st.Logins == nil {
 		st.Logins = map[uint64]*login{}
+	}
+	if st.Departed == nil {
+		st.Departed = map[uint64]departed{}
 	}
 	if st.Beside == nil {
 		st.Beside = map[netip.Addr]time.Time{}

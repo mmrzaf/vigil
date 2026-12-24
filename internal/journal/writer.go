@@ -96,9 +96,10 @@ func OpenWriterAfter(folder string, key ed25519.PrivateKey, seq uint64) (*Writer
 		if known.Seq > head.Seq {
 			head = known
 		}
-		// What the files say about their end may be wrong as well. A journal
-		// has far fewer entries than seconds have passed since 1970.
-		head.Seq = max(head.Seq, uint64(time.Now().Unix()))
+		// Whatever is known of the end may be a little old, or wrong: copies
+		// can have more. A journal has far fewer entries than seconds have
+		// passed since 1970, unless it was damaged before.
+		head.Seq = max(max(head.Seq, seq)+farAhead, uint64(time.Now().Unix()))
 		w.resumes = true
 	}
 	w.head = head
@@ -118,6 +119,9 @@ func OpenWriterAfter(folder string, key ed25519.PrivateKey, seq uint64) (*Writer
 	}
 	return w, damage, nil
 }
+
+// farAhead is more than a journal grows between two looks at its end.
+const farAhead = 1 << 20
 
 func besideFolder(folder string) string {
 	return folder + ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 36)

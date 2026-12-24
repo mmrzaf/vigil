@@ -15,6 +15,8 @@ import (
 const (
 	pamFile = "/etc/pam.d/sshd"
 	helper  = "/usr/bin/vigil"
+	// withoutPAM is the one reason that setting Vigil up again does not remove.
+	withoutPAM = "the SSH server does not use PAM"
 )
 
 // byHabit are the rules that go by what a service normally does.
@@ -71,7 +73,7 @@ func (s *Sensor) whyUnlabelled() (string, error) {
 		return helper + " cannot be started", nil
 	}
 	if uses := s.state.Settings["usepam"]; len(uses) > 0 && uses[0] != "yes" {
-		return "the SSH server does not use PAM", nil
+		return withoutPAM, nil
 	}
 	return "", nil
 }
@@ -94,15 +96,19 @@ func (s *Sensor) reviewRules() error {
 	had, has := slices.Contains(before, fact.RuleStranger), slices.Contains(resting, fact.RuleStranger)
 	switch {
 	case has && !had:
+		remedy := "vigil enroll " + s.Name
+		if s.state.Unlabelled == withoutPAM {
+			remedy = "UsePAM yes in /etc/ssh/sshd_config"
+		}
 		s.record(fact.Fact{Kind: fact.RulesRest, Outcome: fact.Seen, Author: vigil, Rule: fact.RuleStranger,
-			Text: s.state.Unlabelled + ", so nobody can tell who logs in, and strangers are not refused. To put it right, on your laptop: vigil enroll " + s.Name})
+			Text: s.state.Unlabelled + ". To put it right: " + remedy})
 	case had && !has:
 		s.record(fact.Fact{Kind: fact.RuleSet, Outcome: fact.Seen, Author: vigil, Rule: fact.RuleStranger, Text: "logins are known again, and strangers are refused"})
 	}
 	isByHabit := func(rule fact.Rule) bool { return slices.Contains(byHabit, rule) }
 	if slices.ContainsFunc(resting, isByHabit) && !slices.ContainsFunc(before, isByHabit) {
 		s.record(fact.Fact{Kind: fact.RulesRest, Outcome: fact.Seen, Author: vigil,
-			Text: "what is normal here has to be learned again. Look at it in a few days with vigil habits " + s.Name + ", and then: vigil arm " + s.Name})
+			Text: "what is normal here has to be learned again. In a few days: vigil arm " + s.Name})
 	}
 	return errors.Join(s.pushRules(), s.signEnd(false))
 }

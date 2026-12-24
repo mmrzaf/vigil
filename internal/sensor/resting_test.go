@@ -14,6 +14,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/sensor/kernel"
+	"github.com/mmrzaf/vigil/internal/story"
 )
 
 // refusing returns the rules that refuse, and checks that what the sensor
@@ -73,8 +74,13 @@ func TestNobodyIsRefusedAsAStrangerWhenLoginsHaveNoLabels(t *testing.T) {
 			if got := w.refusing(); got != strings.TrimSuffix(everyRule, " stranger") {
 				t.Errorf("these refuse: %s", got)
 			}
-			if f := w.one(fact.RulesRest); f.Rule != fact.RuleStranger || !strings.Contains(f.Text, "vigil enroll web-1") {
-				t.Errorf("told: %+v", f)
+			// What to do about it must survive the way into a message.
+			remedy := "vigil enroll web-1."
+			if name == "the server uses no PAM" {
+				remedy = "UsePAM yes in /etc/ssh/sshd_config."
+			}
+			if f := w.one(fact.RulesRest); f.Rule != fact.RuleStranger || !strings.HasSuffix(story.Say(f), remedy) {
+				t.Errorf("told: %s", story.Say(f))
 			}
 		})
 	}
@@ -144,8 +150,8 @@ func TestRulesByHabitRestWhenTheHabitsAreLost(t *testing.T) {
 			if got := w.refusing(); got != "self shell stranger" {
 				t.Errorf("these refuse: %s", got)
 			}
-			if f := w.one(fact.RulesRest); !strings.Contains(f.Text, "vigil arm web-1") {
-				t.Errorf("told: %+v", f)
+			if f := w.one(fact.RulesRest); !strings.HasSuffix(story.Say(f), "vigil arm web-1.") {
+				t.Errorf("told: %s", story.Say(f))
 			}
 			w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Rule: fact.RuleReach, Mode: answer.Armed})
 			w.pass(20 * time.Second)

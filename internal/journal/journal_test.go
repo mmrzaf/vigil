@@ -445,6 +445,21 @@ func TestACopyGoesOnAfterDamage(t *testing.T) {
 	}
 }
 
+// After a first damage the numbers follow the clock, and a busy host can get
+// ahead of it. A second damage must not give out numbers that copies have.
+func TestASecondDamageGoesOnBehindEveryCopy(t *testing.T) {
+	t.Parallel()
+	ahead := uint64(time.Now().Unix()) + 5000
+	w, damage, err := OpenWriterAfter(filepath.Join(t.TempDir(), "journal"), testKey(t), ahead)
+	if err != nil || damage == nil {
+		t.Fatalf("damage is %v, %v", damage, err)
+	}
+	defer w.Close()
+	if got := w.Head().Seq; got < ahead+1000 {
+		t.Errorf("goes on at %d, and copies may have more than %d", got, ahead)
+	}
+}
+
 func TestLostEntriesAreNoticed(t *testing.T) {
 	t.Parallel()
 	folder, key := filepath.Join(t.TempDir(), "journal"), testKey(t)

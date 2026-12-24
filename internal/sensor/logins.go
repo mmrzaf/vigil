@@ -273,6 +273,7 @@ func (l *login) laptopAt() (netip.Addr, bool) {
 // into sessions nobody labelled.
 func (s *Sensor) checkLogins(ctx context.Context) {
 	s.noteLaptop()
+	maps.DeleteFunc(s.state.Departed, func(_ uint64, d departed) bool { return s.Now().Sub(d.At) > rememberedFor })
 	for origin, l := range s.state.Logins {
 		if s.startedAt(l.Leader) != l.Started || l.Started == "" {
 			s.endLogin(origin, l)
@@ -346,8 +347,28 @@ func (s *Sensor) endLogin(origin uint64, l *login) {
 		s.try("forget a robot", s.Kernel.ForgetService(origin))
 	}
 	delete(s.state.Logins, origin)
+	s.state.Departed[origin] = departed{Author: l.Author, At: s.Now()}
 	s.dirty = true
 	s.record(fact.Fact{Kind: fact.LoginEnded, Outcome: fact.Seen, Author: l.Author})
+}
+
+// departed is a login that ended. The kernel's word on the last thing it did
+// often arrives after it.
+type departed struct {
+	Author fact.Author `json:"author"`
+	At     time.Time   `json:"at"`
+}
+
+// rememberedFor is how long a login that ended keeps its name.
+const rememberedFor = 10 * time.Minute
+
+// whoLoggedIn returns whose login an origin is, also shortly after its end.
+func (s *Sensor) whoLoggedIn(origin uint64) (fact.Author, bool) {
+	if l := s.state.Logins[origin]; l != nil {
+		return l.Author, true
+	}
+	d, ok := s.state.Departed[origin]
+	return d.Author, ok
 }
 
 // adopt labels a session that was not labelled at login: it was there before
