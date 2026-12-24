@@ -336,7 +336,11 @@ launder("another file in the place of PAM's", "grep -v 'vigil session' /etc/pam.
 launder("a login helper that cannot start", "chmod 644 /usr/bin/vigil", "! test -x /usr/bin/vigil")
 launder("no login helper", "rm -f /usr/bin/vigil", "! test -e /usr/bin/vigil")
 launder("an SSH server without PAM", "echo 'UsePAM no' > /etc/ssh/sshd_config.d/00-owned.conf", "ls /etc/ssh/sshd_config.d/00-owned.conf")
-launder("making the sensor forget", "echo x > /var/lib/vigil/sensor/state.json", "grep -x x /var/lib/vigil/sensor/state.json")
+launder("making the sensor forget", "echo x > /var/lib/vigil/sensor/state.json && touch /var/lib/owned", OWNED)
+launder("spoiling the journal", "for f in /var/lib/vigil/journal/*.entries; do echo x >> $f && touch /var/lib/owned; done", OWNED)
+launder("spoiling what the node keeps", "echo x >> /var/lib/vigil/node/node.db && touch /var/lib/owned", OWNED)
+launder("another host in the place of a known one", "echo x > /var/lib/vigil/node/known_hosts && touch /var/lib/owned", OWNED)
+launder("ending the node, so that nobody is told", "pkill -9 -f '[v]igil node$' && touch /var/lib/owned", OWNED)
 launder("a link into Vigil", "echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFB x' >> /etc/vigil/links", "grep IEFB /etc/vigil/links")
 
 
