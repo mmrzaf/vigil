@@ -629,7 +629,10 @@ def _(lab):
     # The code that the owner wrote down goes on working.
     if "Recovery code:" in lab.vigil("enroll", "web-1", "web-1", "--confirm"):
         raise Failed("setting it up again made another recovery code")
-    # An update is nobody's attack.
+    # An update is nobody's attack. What was tried before has to be told and
+    # answered first.
+    until(lambda: heard(lab) < 15, 60)
+    time.sleep(8)
     answer_all(lab)
     lab.vigil("enroll", "web-1", "web-1", "--confirm")
     time.sleep(8)
@@ -718,8 +721,8 @@ def _(lab):
 
 @work("a container crashes and comes back")
 def _(lab):
-    lab.root("pkill -9 -x victim; sleep 4")
-    return "welcome" in lab.web("/").stdout
+    lab.root("pkill -9 -x victim")
+    return bool(until(lambda: "welcome" in lab.web("/").stdout, 40))
 
 
 @work("the application does its everyday work")
