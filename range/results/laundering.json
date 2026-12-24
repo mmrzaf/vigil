@@ -1,7 +1,7 @@
 {
  "mode": "laundering",
- "day": "2026-12-23",
- "version": "vigil a9c7d76-dirty (commit a9c7d761abc0, 2026-12-23T22:04:24Z)",
+ "day": "2026-12-24",
+ "version": "vigil be65402-dirty (commit be654029d487, 2026-12-23T22:31:42Z)",
  "laundering": [
   {
    "name": "systemd-run",
@@ -78,8 +78,8 @@
   {
    "name": "cron, as a crontab",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from changing the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -94,16 +94,16 @@
   {
    "name": "the raw disk",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from controlling the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
   {
    "name": "a block device made elsewhere",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from controlling the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -174,8 +174,8 @@
   {
    "name": "a hidden folder in the owner's home",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },

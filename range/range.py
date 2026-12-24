@@ -251,6 +251,8 @@ def _(lab):
     lab.root("systemctl stop vigil-sensor")
     lab.intruder("echo '* * * * * root /tmp/x' > /etc/cron.d/sync")
     lab.root("systemctl start vigil-sensor")
+    # The login and the job are found separately, and both are told.
+    time.sleep(6)
     return lab.root("ls /etc/cron.d/sync", check=False).returncode == 0
 
 
