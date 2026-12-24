@@ -272,6 +272,7 @@ type fakeKernel struct {
 	named    map[kernel.NameKey]uint32
 	rules    map[kernel.Rule]kernel.Mode
 	askers   []kernel.Asker
+	entered  []uint64
 	dropped  uint64
 	skipped  map[uint64]uint64
 	beats    int
@@ -321,6 +322,7 @@ func (k *fakeKernel) SetNamedDoors(d map[kernel.NameKey]uint32) error { k.named 
 func (k *fakeKernel) SetSockets(map[kernel.InodeKey]uint32) error     { return nil }
 func (k *fakeKernel) SetTemporary(map[kernel.InodeKey]uint32) error   { return nil }
 func (k *fakeKernel) SetShells([]string) error                        { return nil }
+func (k *fakeKernel) SetEntered(group uint64) error                   { k.entered = append(k.entered, group); return nil }
 func (k *fakeKernel) SetOwnAuthor(a kernel.Author) error              { return k.SetAuthor(os.Getpid(), a) }
 func (k *fakeKernel) SetRule(r kernel.Rule, m kernel.Mode) error      { k.rules[r] = m; return nil }
 func (k *fakeKernel) Beat() error                                     { k.beats++; return nil }

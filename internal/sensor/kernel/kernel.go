@@ -484,6 +484,10 @@ func (k *Kernel) SetLogin(group uint64, author Author) error {
 	return put(k, "logins", group, author)
 }
 
+// SetEntered says that a container runs already, so that what a runtime puts
+// into it from now on is not the container's own.
+func (k *Kernel) SetEntered(group uint64) error { return put(k, "entered", group, uint8(1)) }
+
 // ForgetLogin removes a session's control group.
 func (k *Kernel) ForgetLogin(group uint64) error { return remove(k, "logins", group) }
 

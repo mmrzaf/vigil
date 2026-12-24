@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1550,5 +1551,21 @@ func TestAnImageBuildMayRunAnything(t *testing.T) {
 	}
 	if got := w.kernel.services[foreign].Flags; got&free != 0 || got&kernel.ServiceContainer == 0 {
 		t.Errorf("a container of another runtime has the flags %b", got)
+	}
+}
+
+// The kernel part has not seen the containers start that ran before it came.
+func TestContainersThatRunAlreadyAreKnown(t *testing.T) {
+	w := newWorld(t)
+	name := func(digit string) string {
+		return "system.slice/docker-" + strings.Repeat(digit, 64) + ".scope"
+	}
+	runs, starts := w.group(name("a")), w.group(name("b"))
+	w.write("/sys/fs/cgroup/"+name("a")+"/cgroup.procs", "1200\n")
+	w.write("/sys/fs/cgroup/system.slice/ssh.service/cgroup.procs", "500\n")
+	w.start()
+	// One without a process is only being made, and its first is its own.
+	if got := w.kernel.entered; !slices.Equal(got, []uint64{runs}) {
+		t.Errorf("known to run are %v, want %d and not %d", got, runs, starts)
 	}
 }

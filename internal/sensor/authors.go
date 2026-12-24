@@ -87,6 +87,28 @@ func (s *Sensor) refreshGroups(ctx context.Context) error {
 	return nil
 }
 
+// noteContainers tells the kernel which containers run already. It has only
+// seen the ones start that came after it, and would take the next health check
+// of the others for something they did themselves.
+func (s *Sensor) noteContainers() error {
+	for id, r := range s.running {
+		if r.group.Kind != groups.Container {
+			continue
+		}
+		pids, err := groups.Processes(s.GroupsFolder, r.group.Path)
+		if err != nil {
+			return err
+		}
+		if len(pids) == 0 {
+			continue
+		}
+		if err := s.Kernel.SetEntered(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 	r := &running{group: group, name: group.Name, started: s.startOf(group.Path)}
 	switch group.Kind {

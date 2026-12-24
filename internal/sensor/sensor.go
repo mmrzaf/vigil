@@ -34,6 +34,7 @@ import (
 type Kernel interface {
 	SetAuthor(pid int, author kernel.Author) error
 	SetOwnAuthor(author kernel.Author) error
+	SetEntered(group uint64) error
 	AuthorOf(pid int) (kernel.Author, error)
 	Relabel(from uint64, to kernel.Author) error
 	LabelRunning() error
@@ -264,6 +265,9 @@ func (s *Sensor) Start(ctx context.Context) error {
 		return err
 	}
 	if err := s.refreshGroups(ctx); err != nil {
+		return err
+	}
+	if err := s.noteContainers(); err != nil {
 		return err
 	}
 	s.expectLaptop()
