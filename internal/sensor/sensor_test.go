@@ -1477,3 +1477,19 @@ func TestALoginThatEndedKeepsItsName(t *testing.T) {
 		t.Error("logins that ended are kept for good")
 	}
 }
+
+// The folder of Vigil's own files is a door, and so is each folder in it that
+// only the sensor writes to.
+func TestVigilsOwnFoldersAreGuarded(t *testing.T) {
+	w := newWorld(t)
+	for _, folder := range []string{"journal", "sensor", "node"} {
+		w.write("/var/lib/vigil/"+folder+"/x", "")
+	}
+	w.start()
+	for folder, guarded := range map[string]bool{"/var/lib/vigil": true, "/var/lib/vigil/journal": true, "/var/lib/vigil/sensor": true, "/var/lib/vigil/node": false} {
+		key, ok := w.sensor.inodeOf(folder)
+		if !ok || (w.kernel.doors[key] == doorNumbers[fact.Self]) != guarded {
+			t.Errorf("%s is guarded as %d, want %v", folder, w.kernel.doors[key], guarded)
+		}
+	}
+}

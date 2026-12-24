@@ -71,7 +71,16 @@ func (h Host) Take(doors []Door, previous Snapshot, keep Keeper) (Snapshot, erro
 	current := Snapshot{}
 	for _, d := range doors {
 		err := h.walk(d, func(name string, info fs.FileInfo) error {
-			if _, known := current[name]; known || slices.Contains(ephemeral, name) {
+			if slices.Contains(ephemeral, name) {
+				return nil
+			}
+			if known, ok := current[name]; ok {
+				// An entry of one door can be a door itself, with entries that
+				// are guarded as well.
+				if name == d.Path && info.IsDir() && (d.Folder || d.Tree) {
+					known.Class, known.Entries = d.Class, true
+					current[name] = known
+				}
 				return nil
 			}
 			file, err := h.look(name, info, d, previous, keep)
