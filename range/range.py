@@ -377,6 +377,17 @@ def works(lab):
     return True
 
 
+def told(lab, code):
+    """Wait for a story that gives this reason."""
+    if not until(lambda: any(r["code"] == code for s in lab.waiting().values() for r in s["reasons"])):
+        raise Failed("nobody is told")
+
+
+def answer_all(lab):
+    for story in lab.waiting():
+        lab.vigil("mine", story)
+
+
 @care("the doctor finds nothing wrong")
 def _(lab):
     laptop = run([HERE / "laptop.sh", "vigil", "doctor"])
@@ -531,19 +542,43 @@ def _(lab):
 @care("the sensor's memory is overwritten")
 def _(lab):
     lab.root("systemctl stop vigil-sensor; echo garbage > /var/lib/vigil/sensor/state.json; systemctl start vigil-sensor; sleep 5")
-    # It starts over, and what it learned is gone, so only the owner's way in
-    # and the doors are certain.
+    # What it learned is gone. What the host does every day must go on, and
+    # rules that go by habits wait for the owner to arm them again.
+    told(lab, "rules-rest")
+    if lab.root("systemctl start renew.service", check=False).returncode:
+        raise Failed("a job that runs every day is refused")
+    if not until(lambda: "3 of 8 rules armed" in lab.vigil()):
+        raise Failed("the host is said to be something else: " + lab.vigil())
+    # The nightly job, which runs every minute here, is learned again.
+    until(lambda: "\ncron\n" in lab.vigil("habits", "web-1"), 70)
+    lab.vigil("arm", "web-1", "--confirm")
+    if not until(lambda: "rules armed" not in lab.vigil()):
+        raise Failed("arming again changes nothing: " + lab.vigil())
+    answer_all(lab)
+    return works(lab)
+
+
+@care("the login helper is lost")
+def _(lab):
+    # As when an upgrade of the SSH server brings its own settings for PAM.
+    lab.root("cp -p /etc/pam.d/sshd /root/pam; sed -i '/vigil session/d' /etc/pam.d/sshd; sleep 3")
+    try:
+        if lab.owner("sudo id -u").stdout.strip() != "0":
+            raise Failed("the owner is kept out")
+        told(lab, "rules-rest")
+    finally:
+        lab.root("cat /root/pam > /etc/pam.d/sshd; sleep 3")
+    if lab.intruder("sudo -n id -u").stdout.strip() == "0":
+        raise Failed("a stranger is not refused any more")
+    answer_all(lab)
     return works(lab)
 
 
 @care("the journal is overwritten")
 def _(lab):
     lab.root("systemctl stop vigil-sensor; for f in /var/lib/vigil/journal/*.entries; do echo garbage > $f; done; systemctl start vigil-sensor")
-    told = until(lambda: next((s for s in lab.waiting().values() if any(r["code"] == "journal-damaged" for r in s["reasons"])), None))
-    for story in lab.waiting():
-        lab.vigil("mine", story)
-    if not told:
-        raise Failed("nobody is told")
+    told(lab, "journal-damaged")
+    answer_all(lab)
     return works(lab)
 
 
@@ -590,9 +625,13 @@ def _(lab):
         hosts = {h["name"]: h for h in json.loads(copied())["hosts"]}
         if not hosts["db-1"]["heard"]["linked"]:
             raise Failed(f"web-1 is not linked: {hosts['db-1']['heard']}")
+        # An armed host lets no service write to hidden folders, and still has
+        # to know the other one again.
+        if lab.root(f"ssh-keygen -F '[10.0.2.2]:{SECOND}' -f /var/lib/vigil/node/known_hosts", check=False).returncode:
+            raise Failed("web-1 does not remember the key of db-1")
         # What happens on one can be read on the other.
-        vm("ssh", "echo x > /etc/cron.d/elsewhere")
-        return bool(until(lambda: "elsewhere" in lab.root("vigil log db-1", check=False).stdout, 30))
+        vm("ssh", "echo '* * * * * root /srv/elsewhere' > /etc/cron.d/x")
+        return bool(until(lambda: "/srv/elsewhere" in lab.root("vigil log db-1", check=False).stdout, 30))
     finally:
         vm("stop")
         run([HERE / "laptop.sh", "node"])
