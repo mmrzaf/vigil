@@ -689,7 +689,15 @@ static long find_slash(__u32 i, void *context)
 	return 0;
 }
 
-// Read the last part of an argument, which is a path or a bare name.
+// The last part of the path or bare name in state->word.
+static __always_inline void last_part(struct task_state *state, char *tool)
+{
+	state->last = 0;
+	bpf_loop(ARG_LEN, find_slash, &state, 0);
+	bpf_probe_read_kernel_str(tool, TOOL_LEN, state->word + (state->last & (ARG_LEN - 1)));
+}
+
+// What a program was called by its caller.
 static __always_inline void read_tool(struct task_state *state, char *tool, __u32 index)
 {
 	__u64 arg = 0;
@@ -699,9 +707,16 @@ static __always_inline void read_tool(struct task_state *state, char *tool, __u3
 		return;
 	if (bpf_probe_read_user_str(state->word, sizeof(state->word), (void *)arg) <= 0)
 		return;
-	state->last = 0;
-	bpf_loop(ARG_LEN, find_slash, &state, 0);
-	bpf_probe_read_kernel_str(tool, TOOL_LEN, state->word + (state->last & (ARG_LEN - 1)));
+	last_part(state, tool);
+}
+
+// What the first line of a script calls its interpreter.
+static __always_inline void read_interpreter(struct task_state *state, char *tool, const char *interp)
+{
+	__builtin_memset(tool, 0, TOOL_LEN);
+	if (bpf_probe_read_kernel_str(state->word, sizeof(state->word), interp) <= 0)
+		return;
+	last_part(state, tool);
 }
 
 // Whether a standard stream of the current task is an internet socket.
@@ -808,9 +823,13 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 
 	__builtin_memset(&state->key, 0, sizeof(state->key));
 	if (has_many_tools(name)) {
-		read_tool(state, tool, 0);
-		if (has_many_tools(tool))
-			read_tool(state, tool, 1);
+		if (filename != interp) {
+			read_interpreter(state, tool, interp);
+		} else {
+			read_tool(state, tool, 0);
+			if (has_many_tools(tool))
+				read_tool(state, tool, 1);
+		}
 		__builtin_memcpy(state->key.tool, tool, sizeof(tool));
 		__builtin_memcpy(name, tool, sizeof(name));
 	}
@@ -1451,6 +1470,9 @@ int BPF_PROG(on_open, struct file *file, int ret)
 			 magic == CONFIGFS_MAGIC || magic == EFIVARFS_MAGIC ||
 			 (magic == PROC_MAGIC && in_proc_sys(BPF_CORE_READ(file, f_path.dentry))))
 			power = POWER_SETTINGS;
+		// systemd puts a unit into its group from inside the unit.
+		if (power == POWER_GROUPS && is_arranging())
+			power = 0;
 		if (power && service && !(service->powers & (1ULL << power))) {
 			outcome = decide_habit(RULE_POWER, service, false);
 			return outcome ? report_open(file, &author, FACT_POWER, RULE_POWER,
@@ -1554,6 +1576,23 @@ int BPF_PROG(on_namespace, const struct cred *cred, int ret)
 		}
 	}
 	return answer(outcome);
+}
+
+// The number of a deleted file is soon given to a new one, which must not
+// inherit what the old one was guarded as.
+SEC("lsm/inode_free_security")
+int BPF_PROG(on_inode_gone, struct inode *inode)
+{
+	struct inode_key key;
+
+	if (BPF_CORE_READ(inode, i_nlink))
+		return 0;
+	key = key_of(inode);
+	bpf_map_delete_elem(&doors, &key);
+	bpf_map_delete_elem(&above, &key);
+	bpf_map_delete_elem(&trees, &key);
+	bpf_map_delete_elem(&sockets, &key);
+	return 0;
 }
 
 // Powers that no capability check tells apart from harmless ones.

@@ -94,7 +94,44 @@ func openDesk(ctx context.Context) (*desk, error) {
 		kept.Close()
 		return nil, err
 	}
-	return &desk{place: where, cfg: settings, store: kept, view: v}, nil
+	d := &desk{place: where, cfg: settings, store: kept, view: v}
+	if err := d.readAhead(ctx); err != nil {
+		kept.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// readAhead takes in what the owner signed a moment ago and the node has not
+// copied yet, so that one command after another sees what the first one did.
+func (d *desk) readAhead(ctx context.Context) error {
+	if d.place.answers == "" {
+		return nil
+	}
+	head, err := d.store.Head(ctx, d.cfg.Owner)
+	if err != nil {
+		return err
+	}
+	reader := journal.OpenReader(d.place.answers, head.Seq)
+	defer reader.Close()
+	for {
+		entries, err := reader.Next(500)
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && len(entries) == 0) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, signed := range entries {
+			entry, err := journal.Open(d.cfg.Owner, signed)
+			if err != nil {
+				return fmt.Errorf("read your decisions: %w", err)
+			}
+			if a, err := answer.Decode(entry.Body); err == nil {
+				d.view.Book.Apply(entry.At, a)
+			}
+		}
+	}
 }
 
 func (d *desk) close() { d.store.Close() }

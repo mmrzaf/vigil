@@ -62,7 +62,7 @@ func (v *View) Status(ctx context.Context, now time.Time) (Status, error) {
 	if _, err := v.Store.Note(ctx, StatusNote, &noted); err != nil {
 		return Status{}, err
 	}
-	stories, err := v.Store.Stories(ctx, now.Add(-90*24*time.Hour))
+	stories, err := v.stories(ctx, now.Add(-90*24*time.Hour))
 	if err != nil {
 		return Status{}, err
 	}

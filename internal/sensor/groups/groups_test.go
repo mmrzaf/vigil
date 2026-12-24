@@ -12,6 +12,13 @@ func TestGone(t *testing.T) {
 	if g := Gone("session-83.scope"); g.Kind != Session || g.Name != "83" {
 		t.Errorf("a session that ended is %+v", g)
 	}
+	// The kernel keeps 63 letters of a name.
+	if g := Gone("docker-" + strings.Repeat("ab", 28)); g.Kind != Container || g.Name != strings.Repeat("ab", 28) {
+		t.Errorf("a container that ended is %+v", g)
+	}
+	if g := Gone("odd"); g.Name == "" {
+		t.Error("a group has no name at all")
+	}
 	if g := Gone("shop.service"); g.Kind != Unit || g.Name != "shop" {
 		t.Errorf("a unit that ended is %+v", g)
 	}

@@ -249,9 +249,9 @@ func runRules(mode answer.Mode) func(context.Context, []string, streams) error {
 		if err := d.decide(ctx, answers...); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out, "%s: %s.\n", host, map[answer.Mode]string{
-			answer.Armed:      "what is not normal is refused from now on. To go back: vigil rehearse " + host,
-			answer.Rehearsing: "nothing is refused, and everything is still recorded",
+		fmt.Fprintf(s.out, "%s: %s\n", host, map[answer.Mode]string{
+			answer.Armed:      "what is not normal is refused from now on.\nTo go back: vigil rehearse " + host,
+			answer.Rehearsing: "nothing is refused, and everything is still recorded.",
 		}[mode])
 		return nil
 	}

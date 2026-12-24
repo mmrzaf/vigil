@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -407,8 +408,49 @@ func runHabits(ctx context.Context, args []string, s streams) error {
 	if *asJSON {
 		return encode(s.out, items)
 	}
-	printHabits(s.out, items)
+	if len(words) == 2 {
+		printHabits(s.out, items)
+		return nil
+	}
+	printServices(s.out, host, items)
 	return nil
+}
+
+// printServices tells what every service does, in a few lines each.
+func printServices(out io.Writer, host string, items []view.HabitItem) {
+	if len(items) == 0 {
+		fmt.Fprintln(out, "Nothing has been learned yet.")
+		return
+	}
+	services := map[string][]view.HabitItem{}
+	for _, item := range items {
+		services[item.Service] = append(services[item.Service], item)
+	}
+	names := slices.Sorted(maps.Keys(services))
+	for _, name := range names {
+		fmt.Fprintln(out, fact.Plain(name))
+		runs := map[habit.Phase][]string{}
+		for _, item := range services[name] {
+			if item.State == habit.Waiting {
+				fmt.Fprintf(out, "  ! %s, which needs your word:\n      vigil allow %s %s %s\n", fact.Plain(view.Explain(item.Habit)), host, view.ShellWord(name), view.ShellWord(item.Habit.String()))
+				continue
+			}
+			if item.Habit.Kind == habit.Program {
+				runs[item.Habit.Phase] = append(runs[item.Habit.Phase], fact.Plain(item.Habit.What))
+				continue
+			}
+			fmt.Fprintf(out, "  %s\n", fact.Plain(view.Explain(item.Habit)))
+		}
+		for _, phase := range []struct {
+			phase habit.Phase
+			when  string
+		}{{habit.Running, "runs"}, {habit.Startup, "while it starts, runs"}, {habit.OnRequest, "when asked from outside, runs"}} {
+			if programs := runs[phase.phase]; len(programs) > 0 {
+				fmt.Fprintf(out, "  %s %s\n", phase.when, strings.Join(programs, ", "))
+			}
+		}
+	}
+	fmt.Fprintf(out, "\nTo take one of them back: vigil habits %s <service> shows how each is written, and vigil forget takes it.\n", host)
 }
 
 func printHabits(out io.Writer, items []view.HabitItem) {

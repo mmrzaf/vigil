@@ -46,7 +46,7 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Link**: the connection over which two nodes copy each other's journals.
 
-**Story**: everything one author did in one go, with one verdict. *Avoid:* incident, alert, finding.
+**Story**: everything one author did in one go, with one verdict. *Avoid:* incident, alert.
 
 **Verdict**: what a story deserves: *quiet* (recorded), *notice* (a silent message) or *page* (a message that makes a sound).
 

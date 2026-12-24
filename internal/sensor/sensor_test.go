@@ -1281,3 +1281,37 @@ func TestALoginThatLeavesSomethingRunning(t *testing.T) {
 		t.Errorf("not paused: %+v", w.of(fact.AnswerApplied))
 	}
 }
+
+// A file that is replaced leaves a number behind that the next file may get.
+func TestAReplacedDoorIsNotGuardedByItsOldNumber(t *testing.T) {
+	w := newWorld(t)
+	w.write("/etc/sudoers", "root ALL=(ALL:ALL) ALL\n")
+	w.start()
+	old, _ := w.sensor.inodeOf("/etc/sudoers")
+	if w.kernel.doors[old] == 0 {
+		t.Fatal("a door is not known by its number")
+	}
+	w.write("/etc/sudoers.new", "root ALL=(ALL:ALL) ALL\n")
+	w.must(os.Rename(filepath.Join(w.root, "/etc/sudoers.new"), filepath.Join(w.root, "/etc/sudoers")))
+	// The sensor hands over its doors before it has heard of the change.
+	w.must(w.sensor.pushDoors())
+	if w.kernel.doors[old] != 0 {
+		t.Error("the old number is still a door")
+	}
+	folder, _ := w.sensor.inodeOf("/etc")
+	name, _ := kernel.NewNameKey(folder, "sudoers")
+	if w.kernel.named[name] == 0 {
+		t.Error("the new file is not a door by its name")
+	}
+}
+
+// Losing its memory does not make an armed host a new one.
+func TestAnArmedHostHasNoFirstDay(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+	w.saw(kernel.Fact{Kind: kernel.FactReach, Rule: kernel.RuleReach, Class: kernel.SocketDocker, Author: w.service("panel"), Outcome: kernel.OutcomeRefused})
+	if w.kernel.services[w.service("panel").Origin].Reach != 0 {
+		t.Error("a service got Docker by trying twice")
+	}
+}

@@ -611,7 +611,12 @@ func (s *Sensor) pushDoors() error {
 				byInode[keyOf(file)] = number
 			}
 		case !file.Bulk && file.Class != fact.Config:
-			byInode[keyOf(file)] = number
+			// The kernel forgets a file that is deleted. One that went since
+			// it was looked at must not be brought back, because its number
+			// may belong to another file by now.
+			if key, ok := s.inodeOf(name); ok && key == keyOf(file) {
+				byInode[key] = number
+			}
 		}
 		if file.IsFolder() || file.Class == fact.Config {
 			continue

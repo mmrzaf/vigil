@@ -116,6 +116,7 @@ struct inode {
 	kuid_t i_uid;
 	struct super_block *i_sb;
 	unsigned long i_ino;
+	const unsigned int i_nlink;
 	dev_t i_rdev;
 	__s64 i_ctime_sec;
 };

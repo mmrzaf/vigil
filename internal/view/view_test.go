@@ -272,6 +272,13 @@ func TestStatusCountsWhatWaits(t *testing.T) {
 	if !status.Hosts[0].Silent {
 		t.Error("a host nobody heard for an hour is not silent")
 	}
+	// The node has not gone over the answer yet, and the owner sees it.
+	d.answer(answer.Answer{Kind: answer.Mine, Host: "web-1", Story: status.Hosts[0].Waiting[0].ID, Origin: "9"})
+	status, err = d.view().Status(context.Background(), monday)
+	d.must(err)
+	if len(status.Hosts[0].Waiting) != 0 {
+		t.Error("an answered story still waits")
+	}
 	d.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
 	status, err = d.view().Status(context.Background(), monday)
 	d.must(err)

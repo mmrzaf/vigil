@@ -45,10 +45,12 @@ type Group struct {
 
 var (
 	container = regexp.MustCompile(`(?:^|/)(?:docker-|cri-containerd-|libpod-)?([0-9a-f]{64})(?:\.scope)?(?:/|$)`)
-	session   = regexp.MustCompile(`/user-(\d+)\.slice/session-([^/]+)\.scope`)
-	userUnit  = regexp.MustCompile(`/user@(\d+)\.service/(?:.*/)?([^/]+\.(?:service|scope))`)
-	manager   = regexp.MustCompile(`/user@(\d+)\.service`)
-	unit      = regexp.MustCompile(`/([^/]+\.(?:service|scope|socket|mount|swap))(?:/|$)`)
+	// cutContainer is a container's group with the end of its name missing.
+	cutContainer = regexp.MustCompile(`^(?:docker-|cri-containerd-|libpod-)([0-9a-f]{12,})`)
+	session      = regexp.MustCompile(`/user-(\d+)\.slice/session-([^/]+)\.scope`)
+	userUnit     = regexp.MustCompile(`/user@(\d+)\.service/(?:.*/)?([^/]+\.(?:service|scope))`)
+	manager      = regexp.MustCompile(`/user@(\d+)\.service`)
+	unit         = regexp.MustCompile(`/([^/]+\.(?:service|scope|socket|mount|swap))(?:/|$)`)
 )
 
 // Classify says what the group at a path below the root is.
@@ -89,7 +91,16 @@ func Gone(name string) Group {
 	if strings.HasPrefix(name, "session-") {
 		return Classify("/user.slice/user-0.slice/" + name)
 	}
-	return Classify("/system.slice/" + name)
+	g := Classify("/system.slice/" + name)
+	if m := cutContainer.FindStringSubmatch(name); m != nil && g.Kind != Container {
+		// The kernel had no room for all of it. Runtimes take the beginning
+		// of an ID as well.
+		g.Kind, g.Name = Container, m[1]
+	}
+	if g.Name == "" {
+		g.Name = name
+	}
+	return g
 }
 
 // Walk returns every control group by its number.

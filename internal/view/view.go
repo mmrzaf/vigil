@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mmrzaf/vigil/internal/answer"
 	"github.com/mmrzaf/vigil/internal/fact"
 	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
@@ -19,16 +20,27 @@ import (
 // Stories returns the stories of one host, or of all, that went on after a
 // time, the latest first.
 func (v *View) Stories(ctx context.Context, host string, since time.Time) ([]*story.Story, error) {
-	stories, err := v.Store.Stories(ctx, since)
+	stories, err := v.stories(ctx, since)
 	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(stories, func(s *story.Story) bool { return host != "" && s.Host != host }), nil
 }
 
+// stories reads the node's stories, with the owner's latest replies in them.
+func (v *View) stories(ctx context.Context, since time.Time) ([]*story.Story, error) {
+	stories, err := v.Store.Stories(ctx, since)
+	for _, s := range stories {
+		if reply, ok := v.Book.Replies[answer.StoryKey(s.Host, s.ID)]; ok && s.Reply == "" {
+			s.Reply, s.Replied = reply.Kind, reply.At
+		}
+	}
+	return stories, err
+}
+
 // Story finds a story by the beginning of its ID.
 func (v *View) Story(ctx context.Context, prefix string) (*story.Story, error) {
-	stories, err := v.Store.Stories(ctx, time.Unix(0, 0))
+	stories, err := v.stories(ctx, time.Unix(0, 0))
 	if err != nil {
 		return nil, err
 	}

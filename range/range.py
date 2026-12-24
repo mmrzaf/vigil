@@ -539,7 +539,7 @@ def _(lab):
 @care("the journal is overwritten")
 def _(lab):
     lab.root("systemctl stop vigil-sensor; for f in /var/lib/vigil/journal/*.entries; do echo garbage > $f; done; systemctl start vigil-sensor")
-    told = until(lambda: next((s for s in lab.waiting().values() if s["reasons"][0]["code"] == "journal-damaged"), None))
+    told = until(lambda: next((s for s in lab.waiting().values() if any(r["code"] == "journal-damaged" for r in s["reasons"])), None))
     for story in lab.waiting():
         lab.vigil("mine", story)
     if not told:
@@ -651,6 +651,18 @@ def _(lab):
 @work("a certificate is renewed and the server told")
 def _(lab):
     return lab.root("systemctl start renew.service", check=False).returncode == 0
+
+
+@work("services write files while the owner edits settings")
+def _(lab):
+    # The number of a file that was replaced goes to the next new one. That
+    # one must not be taken for a door.
+    lab.web("/exec", 8081, c="mkdir -p /var/lib/panel; echo > /var/lib/panel/failed; "
+            "(i=0; while [ $i -lt 3000 ]; do i=$((i+1)); echo $i > /var/lib/panel/$i || echo $i >> /var/lib/panel/failed; done) >/dev/null 2>&1 &")
+    lab.owner("for i in $(seq 150); do sudo sh -c \"sed 's/^#.*/# $i/' /etc/sudoers.d/90-cloud-init-users > /etc/sudoers.d/.new && chmod 440 /etc/sudoers.d/.new "
+              "&& mv /etc/sudoers.d/.new /etc/sudoers.d/90-cloud-init-users\"; done", check=True)
+    time.sleep(1)
+    return lab.root("cat /var/lib/panel/failed").stdout.strip() == "" and lab.root("ls /var/lib/panel | wc -l").stdout.strip() == "3001"
 
 
 @work("logs are rotated")
