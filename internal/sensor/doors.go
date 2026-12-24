@@ -556,7 +556,7 @@ func (s *Sensor) leaveOut(changes []scan.Change, written []fact.Fact) []scan.Cha
 // scanDoors compares every door with what is known. A difference may be a
 // change whose report is on its way, so it is only suspected at first.
 func (s *Sensor) scanDoors(ctx context.Context) error {
-	if err := s.findDoors(ctx, unseen.author, nil); err != nil {
+	if err := errors.Join(s.findDoors(ctx, unseen.author, nil), s.pushTrees()); err != nil {
 		return err
 	}
 	now, err := s.Host.Take(s.doors, s.state.Files, s.store)

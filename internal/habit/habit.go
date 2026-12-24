@@ -245,6 +245,9 @@ func (l *Ledger) Observe(f fact.Fact, at time.Time, learning bool) News {
 			}
 		}
 	}
+	if h.Phase == Startup && len(odd) == 0 && s.Has(Habit{Kind: h.Kind, What: h.What}) {
+		return Nothing
+	}
 	use := s.Uses[h.String()]
 	if use == nil {
 		use = &Use{First: at, State: Waiting}
@@ -278,9 +281,17 @@ func (l *Ledger) Observe(f fact.Fact, at time.Time, learning bool) News {
 }
 
 // Has reports whether something is a habit the kernel should let through.
+// What a service does while it runs it may also do while it starts: a job
+// that comes every night comes right after a restart too, now and then.
 func (s *Service) Has(h Habit) bool {
-	use := s.Uses[h.String()]
-	return use != nil && use.State != Waiting
+	if use := s.Uses[h.String()]; use != nil && use.State != Waiting {
+		return true
+	}
+	if h.Phase != Startup {
+		return false
+	}
+	h.Phase = Running
+	return s.Has(h)
 }
 
 // Allow records the owner's word for a habit. A program is allowed in every

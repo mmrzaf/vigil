@@ -792,6 +792,8 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 		return 0;
 	}
 	service = service_of(&author);
+	// What a robot's login starts is the robot's, and no longer sshd's.
+	state->author.flags &= ~AUTHOR_ARRIVING;
 	if (!is_restricted_service(&author, service))
 		return 0;
 	magic = BPF_CORE_READ(inode, i_sb, s_magic);
@@ -996,6 +998,16 @@ static __always_inline bool is_hidden(struct dentry *dentry)
 		 name[5] == 'e' && !name[6]);
 }
 
+static const char executor[] = "/usr/lib/systemd/systemd-executor";
+
+// Whether systemd is still preparing a unit from inside it.
+static __always_inline bool is_arranging(void)
+{
+	struct task_state *state = state_of_current();
+
+	return state && !bpf_strncmp(state->program, sizeof(executor), executor);
+}
+
 // The class of the guarded tree that something lies in. Asked only about what
 // services change, because it walks all the way up.
 static __always_inline __u32 class_of_tree(struct dentry *dentry, const struct service *service)
@@ -1016,6 +1028,8 @@ static __always_inline __u32 class_of_tree(struct dentry *dentry, const struct s
 					return 0;
 				if ((*tree & TREE_HOST_ONLY) && service &&
 				    (service->flags & SERVICE_CONTAINER))
+					return 0;
+				if ((*tree & TREE_ARRANGED) && is_arranging())
 					return 0;
 				return *tree & DOOR_CLASS_MASK;
 			}
@@ -1542,13 +1556,9 @@ int BPF_PROG(on_namespace, const struct cred *cred, int ret)
 	return answer(outcome);
 }
 
-static const char executor[] = "/usr/lib/systemd/systemd-executor";
-
 // Powers that no capability check tells apart from harmless ones.
 static __always_inline int use_power(__u32 power)
 {
-	struct task_struct *task = bpf_get_current_task_btf();
-	struct task_state *state = bpf_task_storage_get(&tasks, task, 0, 0);
 	struct author author;
 	struct service *service;
 	struct fact *fact;
@@ -1564,7 +1574,7 @@ static __always_inline int use_power(__u32 power)
 	if (power == POWER_MOUNT) {
 		if (service->flags & SERVICE_CONTAINER)
 			return 0;
-		if (state && !bpf_strncmp(state->program, sizeof(executor), executor))
+		if (is_arranging())
 			return 0;
 	}
 	outcome = decide_habit(RULE_POWER, service, false);
@@ -1740,6 +1750,10 @@ int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct soc
 		    !is_restricted_service(&author, service))
 			return 0;
 		if (service->reach & (1U << (class & 31)))
+			return 0;
+		// sshd, setting up a robot's session.
+		if ((author.flags & AUTHOR_ARRIVING) && class == SOCKET_SYSTEMD &&
+		    !(__u32)bpf_get_current_uid_gid())
 			return 0;
 		rule = class == SOCKET_VIGIL ? RULE_SELF : RULE_REACH;
 	}

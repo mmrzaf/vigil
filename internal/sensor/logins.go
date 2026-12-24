@@ -36,6 +36,11 @@ type login struct {
 	Frozen  bool      `json:"frozen,omitempty"`
 }
 
+// isLink reports whether the login is a link between two nodes.
+func (l *login) isLink() bool {
+	return l.Role == string(answer.Laptop) || l.Role == string(answer.Link)
+}
+
 // Arrival is what the login helper knows about a login. The helper runs as
 // root inside the SSH server's session and is called by PAM.
 type Arrival struct {
@@ -162,7 +167,7 @@ func (s *Sensor) admit(leader int, l fact.Login, adjust func(*login)) (*login, e
 	// Labelled first and written down second: if the label fails, the login
 	// stays what it was, which is restricted.
 	if author.Kind == fact.Robot {
-		if err := s.Kernel.SetService(origin, s.describe(robotName(author.Name), 0, s.Now())); err != nil {
+		if err := s.Kernel.SetService(origin, s.describeRobot(record)); err != nil {
 			return nil, err
 		}
 	}
@@ -195,7 +200,8 @@ func kernelAuthor(kind fact.AuthorKind, origin uint64, arriving bool) kernel.Aut
 	case fact.Owner:
 		a.Kind = kernel.AuthorOwner
 	case fact.Robot:
-		a.Kind, a.Flags = kernel.AuthorService, kernel.AuthorFixed
+		a.Kind = kernel.AuthorService
+		a.Flags |= kernel.AuthorFixed
 	case fact.Stranger, fact.Service, fact.System, fact.Unknown:
 		a.Kind = kernel.AuthorStranger
 	}
@@ -389,7 +395,7 @@ func (s *Sensor) restoreLogins(ctx context.Context, first bool) error {
 			continue
 		}
 		if l.Author.Kind == fact.Robot {
-			if err := s.Kernel.SetService(origin, s.describe(robotName(l.Author.Name), 0, l.At)); err != nil {
+			if err := s.Kernel.SetService(origin, s.describeRobot(l)); err != nil {
 				return err
 			}
 		}
@@ -425,14 +431,19 @@ func (s *Sensor) become(origin uint64, l *login, author fact.Author, judged fact
 			return err
 		}
 	}
-	if author.Kind == fact.Robot {
-		if err := s.Kernel.SetService(origin, s.describe(robotName(author.Name), 0, l.At)); err != nil {
-			return err
-		}
+	// The SSH server's own process still has the session to look after, up to
+	// closing it.
+	if err := s.Kernel.SetAuthor(l.Leader, kernelAuthor(author.Kind, origin, true)); err != nil {
+		s.Log.Info("a login ended before it got its new author", "error", err)
 	}
 	l.Author, l.Login = author, judged
 	if key, ok := s.book.KeyOn(s.Name, judged.Key); ok {
 		l.Role = string(key.Role)
+	}
+	if author.Kind == fact.Robot {
+		if err := s.Kernel.SetService(origin, s.describeRobot(l)); err != nil {
+			return err
+		}
 	}
 	s.dirty = true
 	started := l.Login

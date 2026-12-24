@@ -117,6 +117,21 @@ func TestAStartupShellIsNotARunningShell(t *testing.T) {
 	}
 }
 
+// A job that comes every night comes right after a restart, now and then.
+func TestWhatAServiceDoesWhileItRunsItMayDoWhileItStarts(t *testing.T) {
+	var l Ledger
+	l.Observe(program("/usr/local/bin/backup"), day, true)
+	if !has(&l, "program@at-startup:/usr/local/bin/backup") {
+		t.Error("a nightly job may not run in the first minute")
+	}
+	if news := l.Observe(program("/usr/local/bin/backup", fact.NewProgram, fact.AtStartup), later, false); news != Nothing {
+		t.Errorf("it is news: %s", news)
+	}
+	if news := l.Observe(program("/usr/local/bin/backup", fact.AtStartup, fact.InMemory), later, false); news != NowWaiting {
+		t.Errorf("from memory it is %q", news)
+	}
+}
+
 func TestAKnownProgramFromMemoryIsNewsOnce(t *testing.T) {
 	var l Ledger
 	l.Observe(program("/tmp/tool", fact.NewProgram), day, true)

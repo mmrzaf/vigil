@@ -101,6 +101,8 @@ const (
 	TreeHidden uint32 = 1 << 8
 	// TreeHostOnly leaves containers alone.
 	TreeHostOnly uint32 = 1 << 9
+	// TreeArranged lets systemd prepare a unit from inside it.
+	TreeArranged uint32 = 1 << 10
 )
 
 // OnlyRunBy adds the number of the only service that runs the program behind

@@ -221,21 +221,19 @@ func (n *Node) readOwner(ctx context.Context) error {
 	n.setBook(book)
 	var changed []*story.Story
 	for _, s := range n.engine.All() {
-		if n.reply(s) {
-			changed = append(changed, s)
-		}
+		changed = append(changed, n.reply(s)...)
 	}
 	return n.Store.Tell(ctx, n.Config.Owner, head.Seq, changed)
 }
 
-// reply gives a story the owner's answer, if there is one it does not have.
-func (n *Node) reply(s *story.Story) bool {
+// reply gives a story the owner's answer, if there is one it does not have,
+// and returns the stories that changed.
+func (n *Node) reply(s *story.Story) []*story.Story {
 	reply, ok := n.Book().Replies[answer.StoryKey(s.Host, s.ID)]
 	if !ok || s.Reply == reply.Kind {
-		return false
+		return nil
 	}
-	n.engine.Answer(s.Host, s.ID, reply.Kind)
-	return true
+	return n.engine.Answer(s.Host, s.ID, reply.Kind, reply.At)
 }
 
 // note is an entry of a node's journal.
@@ -318,8 +316,10 @@ func (n *Node) readSensors(ctx context.Context) error {
 				return nil
 			}
 			if s := n.engine.Add(name, entry.Seq, entry.At, f); s != nil {
-				n.reply(s)
 				changed[s] = true
+				for _, one := range n.reply(s) {
+					changed[one] = true
+				}
 			}
 			return nil
 		})

@@ -207,12 +207,24 @@ func (s *Sensor) pushServices() error {
 	}
 	for origin, l := range s.state.Logins {
 		if l.Author.Kind == fact.Robot {
-			if err := s.Kernel.SetService(origin, s.describe(robotName(l.Author.Name), 0, l.At)); err != nil {
+			if err := s.Kernel.SetService(origin, s.describeRobot(l)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// describeRobot is describe for a login that has habits. The links between
+// nodes carry the news and the owner's decisions. No habit may stand in their
+// way: a host that refuses its own link cannot be told to stop. Their key can
+// only ever run the link.
+func (s *Sensor) describeRobot(l *login) kernel.Service {
+	service := s.describe(robotName(l.Author.Name), 0, l.At)
+	if l.isLink() {
+		service.Flags |= kernel.ServiceSettling
+	}
+	return service
 }
 
 // describe puts a service's habits into the kernel's form.
@@ -227,6 +239,9 @@ func (s *Sensor) describe(name string, flags uint32, started time.Time) kernel.S
 	}
 	for _, class := range builtIn[name].reach {
 		service.Reach |= 1 << socketNumbers[class]
+	}
+	if builtIn[name].outbound {
+		service.Flags |= kernel.ServiceGoesOut
 	}
 	for _, power := range builtIn[name].powers {
 		if n, ok := powerNumber(power); ok {
@@ -275,6 +290,8 @@ type given struct {
 	folders []string
 	reach   []fact.SocketClass
 	powers  []string
+	// outbound is set when it talks to the internet as its job.
+	outbound bool
 	// onNetwork is set when its programs are handed connections.
 	onNetwork bool
 }
@@ -292,7 +309,11 @@ const userManager = "user manager"
 
 var builtIn = map[string]given{
 	"ssh": sshServer, "sshd": sshServer,
-	"vigil-node": {reach: []fact.SocketClass{fact.VigilSock}},
+	// Without it nobody is told anything.
+	"vigil-node": {
+		programs: []string{"/usr/bin/vigil", "/usr/bin/ssh", "/usr/bin/dash"},
+		reach:    []fact.SocketClass{fact.VigilSock}, outbound: true,
+	},
 	userManager: {
 		programs: []string{"/usr/lib/systemd/systemd", "/usr/bin/systemctl"},
 		folders:  []string{"/usr/lib/systemd/user-generators", "/usr/lib/systemd/user-environment-generators"},
@@ -344,12 +365,29 @@ func (s *Sensor) programs() map[kernel.ProgramKey]uint32 {
 			if err != nil || h.Kind != habit.Program || !service.Has(h) {
 				continue
 			}
-			if key, ok := s.programKey(name, h); ok {
-				programs[key] = accepted(service.Uses[text])
+			for _, key := range s.programKeys(name, h) {
+				programs[key] |= accepted(service.Uses[text])
 			}
 		}
 	}
 	return programs
+}
+
+// programKeys returns the keys a program habit is known to the kernel by. One
+// from while the service runs counts while it starts as well.
+func (s *Sensor) programKeys(name string, h habit.Habit) []kernel.ProgramKey {
+	phases := []habit.Phase{h.Phase}
+	if h.Phase == habit.Running {
+		phases = append(phases, habit.Startup)
+	}
+	var keys []kernel.ProgramKey
+	for _, phase := range phases {
+		h.Phase = phase
+		if key, ok := s.programKey(name, h); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 func (s *Sensor) programKey(name string, h habit.Habit) (kernel.ProgramKey, bool) {
@@ -603,6 +641,9 @@ func (s *Sensor) pushTrees() error {
 			}
 			if tree.HostOnly {
 				found[key] |= kernel.TreeHostOnly
+			}
+			if tree.Arranged {
+				found[key] |= kernel.TreeArranged
 			}
 		}
 	}

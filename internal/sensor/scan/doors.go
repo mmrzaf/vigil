@@ -212,13 +212,22 @@ type Tree struct {
 	// HostOnly leaves containers out: what they write is kept there in their
 	// name.
 	HostOnly bool
+	// Arranged leaves out what systemd prepares for a unit from inside it.
+	Arranged bool
 }
 
 // fixedTrees hold what trusted programs run, load or act on.
 var fixedTrees = []Tree{
 	{Path: "/usr", Class: fact.Programs},
 	{Path: "/var/lib/dpkg", Class: fact.Sources},
-	{Path: "/run/systemd", Class: fact.Units},
+	{Path: "/run/systemd", Class: fact.Units, Arranged: true},
+	// What systemd reads units from is not for units to prepare.
+	{Path: "/run/systemd/system", Class: fact.Units},
+	{Path: "/run/systemd/user", Class: fact.Units},
+	{Path: "/run/systemd/transient", Class: fact.Units},
+	{Path: "/run/systemd/generator", Class: fact.Units},
+	{Path: "/run/systemd/generator.early", Class: fact.Units},
+	{Path: "/run/systemd/generator.late", Class: fact.Units},
 	{Path: "/run/udev", Class: fact.Boot},
 	{Path: "/var/lib/cloud", Class: fact.Units},
 	{Path: "/sys/fs/bpf/vigil", Class: fact.Self},

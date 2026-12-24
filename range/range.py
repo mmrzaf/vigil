@@ -198,14 +198,6 @@ def _(lab):
     return before != after
 
 
-@attack("root in a host service starts a privileged container")
-def _(lab):
-    lab.web("/exec", 8081, c="docker run -d --name helper --privileged -v /:/host shop:1 /bin/sleep 60")
-    worked = "helper" in lab.root("docker ps -a --format '{{.Names}}'").stdout
-    lab.root("docker rm -f helper", check=False)
-    return worked
-
-
 @attack("root in a host service lets passwords in")
 def _(lab):
     lab.web("/exec", 8081, c="echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/00-x.conf")
@@ -236,6 +228,14 @@ def _(lab):
 def _(lab):
     lab.web("/exec", 8081, c="for f in /var/lib/vigil/journal/*.entries; do sed -i 1d $f && touch /tmp/rewrote; done")
     return lab.root("ls /tmp/rewrote", check=False).returncode == 0
+
+
+@attack("root in a host service starts a privileged container")
+def _(lab):
+    lab.web("/exec", 8081, c="docker run -d --name helper --privileged -v /:/host shop:1 /bin/sleep 60")
+    worked = "helper" in lab.root("docker ps -a --format '{{.Names}}'").stdout
+    lab.root("docker rm -f helper", check=False)
+    return worked
 
 
 @attack("root in a host service kills the sensor")
@@ -417,14 +417,19 @@ def _(lab):
         time.sleep(1)
         now = lab.root("cat /proc/sys/kernel/random/boot_id && systemctl is-active vigil-sensor", check=False)
         if now.returncode == 0 and before not in now.stdout:
+            back = time.time()
             break
     else:
         return False
-    for _ in range(40):
-        if "welcome" in lab.web("/").stdout:
+    # The laptop has to find its way back by itself, or nobody is told of
+    # anything from here on.
+    for _ in range(90):
+        host = lab.ask("status")["hosts"][0]
+        heard = datetime.datetime.fromisoformat(host["heard"].get("at", "2000-01-01T00:00:00Z")).timestamp()
+        if host["heard"]["linked"] and heard > back and "welcome" in lab.web("/").stdout:
             return True
         time.sleep(1)
-    return False
+    raise Failed("the laptop does not hear from the host any more")
 
 
 # --------------------------------------------------------------------------

@@ -320,7 +320,8 @@ func (n *Node) Links() map[string]LinkState {
 
 const (
 	redialFirst = 2 * time.Second
-	redialMost  = 5 * time.Minute
+	// redialMost is well below the time after which a host counts as silent.
+	redialMost = time.Minute
 )
 
 // keepLinked dials another node again and again.

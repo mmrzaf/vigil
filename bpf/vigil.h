@@ -144,6 +144,9 @@ enum socket_class {
 // are kept on the host, and so are written there in their name.
 #define TREE_HIDDEN (1U << 8)
 #define TREE_HOST_ONLY (1U << 9)
+// systemd arranges a unit's view here from inside the unit, before the unit's
+// own program starts.
+#define TREE_ARRANGED (1U << 10)
 
 struct author {
 	__u32 kind;

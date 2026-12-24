@@ -100,7 +100,8 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 	}
 	name := s.habitName(f.Author)
 	f.Author.Name = name
-	news := s.state.Ledger.Observe(f, s.Now(), !s.isArmed(ruleOf(h.Kind)))
+	l := s.state.Logins[k.Author.Origin]
+	news := s.state.Ledger.Observe(f, s.Now(), !s.isArmed(ruleOf(h.Kind)) || (l != nil && l.isLink()))
 	if h.Kind == habit.Program {
 		s.noteProgram(name, k)
 	}
@@ -120,8 +121,8 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 		return news
 	}
 	if h.Kind == habit.Program {
-		if key, ok := s.programKey(name, h); ok {
-			use := s.state.Ledger.Services[name].Uses[h.String()]
+		use := s.state.Ledger.Services[name].Uses[h.String()]
+		for _, key := range s.programKeys(name, h) {
 			s.try("teach the kernel a program", s.Kernel.AllowProgram(key, accepted(use)))
 		}
 		return news

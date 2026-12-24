@@ -23,6 +23,8 @@ type Moment struct {
 	Fact    fact.Fact     `json:"fact"`
 	Verdict judge.Verdict `json:"verdict"`
 	Times   int           `json:"times"`
+	// Again is when it last happened, if that was more than once.
+	Again time.Time `json:"again,omitzero"`
 }
 
 // Reason is why a story has its verdict.
@@ -51,6 +53,8 @@ type Story struct {
 	Frozen bool        `json:"frozen,omitempty"`
 	Undone bool        `json:"undone,omitempty"`
 	Reply  answer.Kind `json:"reply,omitempty"`
+	// Replied is when the owner said so.
+	Replied time.Time `json:"replied,omitzero"`
 }
 
 const (
@@ -197,9 +201,7 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	case fact.StoryUndone:
 		s.Undone = true
 	}
-	if judgement.Verdict > judge.Quiet && !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == judgement.Code }) {
-		s.Reasons = append(s.Reasons, Reason{Code: judgement.Code, Verdict: judgement.Verdict, Why: judgement.Why})
-	}
+	s.explain(judgement)
 	s.settle()
 
 	// A sensor holds back what repeats and sends the count later.
@@ -211,6 +213,7 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	for i := range s.Moments {
 		if signature(s.Moments[i].Fact) == same {
 			s.Moments[i].Times += times
+			s.Moments[i].Again = at
 			return
 		}
 	}
@@ -249,16 +252,68 @@ func (s *Story) settle() {
 // signature is equal for two facts that would read the same.
 func signature(f fact.Fact) string { return string(f.Kind) + "\x00" + Say(f) }
 
-// Answer records the owner's reply to a story and returns it, or nil when
-// there is no such story here.
-func (e *Engine) Answer(host, id string, reply answer.Kind) *Story {
+// Answer records the owner's reply to a story and returns the stories that
+// changed. What a service did after the reply was made is not part of what the
+// owner saw, even if it arrived here first. It becomes a story of its own.
+func (e *Engine) Answer(host, id string, reply answer.Kind, at time.Time) []*Story {
 	s := e.stories[key(host, id)]
 	if s == nil {
 		return nil
 	}
-	s.Reply = reply
+	s.Reply, s.Replied = reply, at
+	changed := []*Story{s}
+	if later := s.splitAfter(at); later != nil {
+		e.stories[key(host, later.ID)] = later
+		if e.open[s.group()] == s {
+			e.open[s.group()] = later
+		}
+		changed = append(changed, later)
+	}
 	s.settle()
-	return s
+	return changed
+}
+
+// splitAfter takes what a service did after a time out of its story. A login
+// stays one story: the reply is about who it is.
+func (s *Story) splitAfter(at time.Time) *Story {
+	switch s.Author.Kind {
+	case fact.Owner, fact.Stranger, fact.Robot:
+		return nil
+	case fact.Service, fact.System, fact.Unknown:
+	}
+	var before, after []Moment
+	for _, m := range s.Moments {
+		switch {
+		case m.At.After(at):
+			after = append(after, m)
+		case m.Again.After(at):
+			before = append(before, m)
+			after = append(after, Moment{Seq: m.Seq, At: m.Again, Fact: m.Fact, Verdict: m.Verdict, Times: 1})
+		default:
+			before = append(before, m)
+		}
+	}
+	if len(before) == 0 || len(after) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(after, func(a, b Moment) int { return a.At.Compare(b.At) })
+	later := &Story{ID: storyID(s.Host, after[0].Seq, after[0].At), Host: s.Host, Author: s.Author, Lane: s.Lane, Began: after[0].At, Last: s.Last, Moments: after}
+	s.Moments, s.Reasons, s.Last = before, nil, at
+	for _, m := range before {
+		s.explain(judge.Of(m.Fact))
+	}
+	for _, m := range after {
+		later.explain(judge.Of(m.Fact))
+	}
+	later.settle()
+	return later
+}
+
+// explain adds a reason that is not there yet.
+func (s *Story) explain(j judge.Judgement) {
+	if j.Verdict > judge.Quiet && !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == j.Code }) {
+		s.Reasons = append(s.Reasons, Reason{Code: j.Code, Verdict: j.Verdict, Why: j.Why})
+	}
 }
 
 // Find returns the story whose ID begins with the given letters.

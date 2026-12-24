@@ -91,7 +91,7 @@ func TestTheLaptopVouchesForWhereItIs(t *testing.T) {
 		t.Errorf("beside the laptop the owner is %d", got)
 	}
 	// The link itself is a robot with habits of its own.
-	if a := w.kernel.authors[610]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed || w.kernel.services[a.Origin].ID == 0 {
+	if a := w.kernel.authors[610]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed|kernel.AuthorArriving || w.kernel.services[a.Origin].ID == 0 {
 		t.Errorf("the link is %+v", a)
 	}
 	w.exit(610)
@@ -487,7 +487,8 @@ func TestArmingAndLearningEnd(t *testing.T) {
 	}
 	w.now = w.now.Add(48 * time.Hour)
 	w.saw(program(shop, "/usr/bin/id", kernel.ProgramNew, kernel.OutcomeRefused))
-	if n := w.programsOf("shop"); n != 1 {
+	// Its own program, while it runs and while it starts.
+	if n := w.programsOf("shop"); n != 2 {
 		t.Errorf("an armed service learned: %d programs", n)
 	}
 	w.answer(answer.Answer{Kind: answer.AllowHabit, Host: "web-1", Service: "shop", Habit: "program:/usr/bin/id"})
@@ -498,7 +499,8 @@ func TestArmingAndLearningEnd(t *testing.T) {
 	w.stop()
 	w.kernel.rules, w.kernel.programs = map[kernel.Rule]kernel.Mode{}, nil
 	w.start()
-	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed || w.programsOf("shop") != 4 {
+	// And the allowed one, which may also be asked for from outside.
+	if w.kernel.rules[kernel.RuleShell] != kernel.ModeArmed || w.programsOf("shop") != 5 {
 		t.Errorf("after a restart: rule %d, %d programs", w.kernel.rules[kernel.RuleShell], w.programsOf("shop"))
 	}
 }
@@ -1130,7 +1132,7 @@ func TestTheKernelKnowsWhatServicesHaveNoBusinessIn(t *testing.T) {
 		}
 		return w.kernel.trees[key]
 	}
-	if class("/usr") != doorNumbers[fact.Programs] || class("/run/systemd") != doorNumbers[fact.Units] {
+	if class("/usr") != doorNumbers[fact.Programs] || class("/run/systemd") != doorNumbers[fact.Units]|kernel.TreeArranged {
 		t.Errorf("the trees are %+v", w.kernel.trees)
 	}
 	for _, home := range []string{"/root", "/home/deploy"} {
@@ -1190,5 +1192,70 @@ func TestTheSensorNoticesThatItWasTakenOutOfTheKernel(t *testing.T) {
 	w.pass(11 * time.Second)
 	if f := w.one(fact.DoorChanged); f.Door.Class != fact.Self || judge.Of(f).Verdict != judge.Page {
 		t.Errorf("recorded %+v", f)
+	}
+}
+
+// On an armed host the links are the only way to hear of anything, and the
+// only way for the owner to take a rule back. Nothing about them is up to
+// habits.
+func TestALinkIsNeverHeldBackByHabits(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, print := publicKey("laptop link")
+	tunnel, other := publicKey("tunnel")
+	w.answer(answer.Answer{Kind: answer.ApproveKey, Key: print, Name: "laptop link", Role: answer.Laptop},
+		answer.Answer{Kind: answer.ApproveKey, Key: other, Name: "tunnel", Role: answer.RobotRole})
+	// It came once, long ago, and was seen to do something.
+	w.must(w.login(620, "vigil", "198.51.100.9", auth))
+	w.must(w.login(621, "tunnel", "198.51.100.9", tunnel))
+	w.pass(time.Second)
+	for _, leader := range []int{620, 621} {
+		w.saw(start(w.kernel.authors[leader], "/usr/bin/env", kernel.ProgramNew, kernel.HabitStartup))
+	}
+	w.now = w.now.Add(30 * 24 * time.Hour)
+	w.answer(answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Armed})
+
+	w.must(w.login(630, "vigil", "198.51.100.9", auth))
+	w.must(w.login(631, "tunnel", "198.51.100.9", tunnel))
+	link, robot := w.kernel.authors[630], w.kernel.authors[631]
+	if w.kernel.services[link.Origin].Flags&kernel.ServiceSettling == 0 {
+		t.Error("a link may only run what it ran before")
+	}
+	if w.kernel.services[robot.Origin].Flags&kernel.ServiceSettling != 0 {
+		t.Error("another robot may run anything")
+	}
+	for _, a := range []kernel.Author{link, robot} {
+		if a.Kind != kernel.AuthorService || a.Flags&kernel.AuthorFixed == 0 || a.Flags&kernel.AuthorArriving == 0 {
+			t.Errorf("a robot is labelled %+v while sshd sets its session up", a)
+		}
+	}
+	w.saw(start(link, "/usr/bin/dash", kernel.ProgramNew, kernel.HabitStartup))
+	for _, f := range w.of(fact.HabitLearned) {
+		if strings.Contains(f.Text, "dash") && f.Outcome != fact.Seen {
+			t.Errorf("the owner is asked about the link: %+v", f)
+		}
+	}
+}
+
+func TestTheNodeMayAlwaysTellTheOwner(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	node := w.group("system.slice/vigil-node.service")
+	w.pass(3 * time.Second)
+	if w.kernel.services[node].Flags&kernel.ServiceGoesOut == 0 {
+		t.Error("the node may not reach the internet until it was seen to")
+	}
+}
+
+// The SSH server's process outlives the first judgement of its login, and has
+// to be able to close the session.
+func TestTheServerKeepsItsMarkWhenALoginIsJudgedAgain(t *testing.T) {
+	w := newWorld(t).start()
+	auth, print := publicKey("laptop link")
+	w.must(w.login(620, "vigil", "198.51.100.9", auth))
+	w.enrol()
+	w.answer(answer.Answer{Kind: answer.ApproveKey, Key: print, Name: "laptop link", Role: answer.Laptop})
+	if a := w.kernel.authors[620]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed|kernel.AuthorArriving {
+		t.Errorf("the server's process is %+v", a)
 	}
 }

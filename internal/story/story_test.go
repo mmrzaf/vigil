@@ -117,7 +117,7 @@ vigil show ID`)
 		t.Errorf("after sudo: %s, waiting %v", s.Title(), s.Waiting())
 	}
 
-	if teller.engine.Answer("web-1", s.ID, answer.Mine) != s || s.Verdict != judge.Quiet {
+	if changed := teller.engine.Answer("web-1", s.ID, answer.Mine, teller.at); len(changed) != 1 || changed[0] != s || s.Verdict != judge.Quiet {
 		t.Errorf("after “mine” the verdict is %s", s.Verdict)
 	}
 	teller.tell(sudo(unconfirmed, fact.Refused))
@@ -206,9 +206,45 @@ func TestTroubleAllDayIsOneStoryUntilAnswered(t *testing.T) {
 	if len(first.Moments) != 1 || first.Moments[0].Times != 41 {
 		t.Errorf("%d moments, %d times", len(first.Moments), first.Moments[0].Times)
 	}
-	teller.engine.Answer("web-1", first.ID, answer.Intruder)
+	teller.engine.Answer("web-1", first.ID, answer.Intruder, teller.at)
 	if teller.tell(networkShell(fact.Refused)) == first {
 		t.Error("an attempt after the answer went into the answered story")
+	}
+}
+
+// An answer takes a moment to get around. What the service did in the meantime
+// is not what the owner answered about.
+func TestWhatFollowsAnAnswerIsNotCoveredByIt(t *testing.T) {
+	program := func(path string) fact.Fact {
+		return fact.Fact{Kind: fact.ProgramStarted, Author: shop, Outcome: fact.Refused, Rule: fact.RuleProgram, Program: &fact.Program{Path: path, Reasons: []fact.Reason{fact.NewProgram}}}
+	}
+	teller := newTeller()
+	first := teller.tell(networkShell(fact.Refused), program("/usr/bin/curl"))
+	answered := teller.at
+	teller.at = teller.at.Add(time.Second)
+	if teller.tell(networkShell(fact.Refused), program("/usr/bin/nc")) != first {
+		t.Fatal("without an answer it is one story")
+	}
+
+	changed := teller.engine.Answer("web-1", first.ID, answer.Mine, answered)
+	if len(changed) != 2 || changed[0] != first {
+		t.Fatalf("%d stories changed", len(changed))
+	}
+	second := changed[1]
+	if first.Waiting() || len(first.Moments) != 2 || !second.Waiting() || second.Reply != "" || second.ID == first.ID {
+		t.Errorf("the answered story has %d moments and waits: %v; the new one waits: %v", len(first.Moments), first.Waiting(), second.Waiting())
+	}
+	// The shell came a second time, and nc for the first.
+	if len(second.Moments) != 2 || !second.Began.After(answered) || len(second.Reasons) != 2 {
+		t.Errorf("the new story is %+v", second)
+	}
+	if teller.tell(program("/usr/bin/wget")) != second {
+		t.Error("what comes next does not belong to the new story")
+	}
+	// A login is somebody, and the answer says who.
+	login := teller.tell(strangerLogin(), sudo(stranger, fact.Refused))
+	if got := teller.engine.Answer("web-1", login.ID, answer.Mine, login.Began); len(got) != 1 {
+		t.Error("a login was cut in two")
 	}
 }
 
