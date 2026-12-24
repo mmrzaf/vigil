@@ -117,7 +117,7 @@ vigil show ID`)
 		t.Errorf("after sudo: %s, waiting %v", s.Title(), s.Waiting())
 	}
 
-	if changed := teller.engine.Answer("web-1", s.ID, answer.Mine, teller.at); len(changed) != 1 || changed[0] != s || s.Verdict != judge.Quiet {
+	if changed := teller.engine.Answer("web-1", s.ID, answer.Reply{Kind: answer.Mine, At: teller.at, Seen: s.LastSeq}); len(changed) != 1 || changed[0] != s || s.Verdict != judge.Quiet {
 		t.Errorf("after “mine” the verdict is %s", s.Verdict)
 	}
 	teller.tell(sudo(unconfirmed, fact.Refused))
@@ -206,7 +206,7 @@ func TestTroubleAllDayIsOneStoryUntilAnswered(t *testing.T) {
 	if len(first.Moments) != 1 || first.Moments[0].Times != 41 {
 		t.Errorf("%d moments, %d times", len(first.Moments), first.Moments[0].Times)
 	}
-	teller.engine.Answer("web-1", first.ID, answer.Intruder, teller.at)
+	teller.engine.Answer("web-1", first.ID, answer.Reply{Kind: answer.Intruder, At: teller.at, Seen: first.LastSeq})
 	if teller.tell(networkShell(fact.Refused)) == first {
 		t.Error("an attempt after the answer went into the answered story")
 	}
@@ -220,13 +220,14 @@ func TestWhatFollowsAnAnswerIsNotCoveredByIt(t *testing.T) {
 	}
 	teller := newTeller()
 	first := teller.tell(networkShell(fact.Refused), program("/usr/bin/curl"))
-	answered := teller.at
+	answered, seen := teller.at, first.LastSeq
 	teller.at = teller.at.Add(time.Second)
 	if teller.tell(networkShell(fact.Refused), program("/usr/bin/nc")) != first {
 		t.Fatal("without an answer it is one story")
 	}
 
-	changed := teller.engine.Answer("web-1", first.ID, answer.Mine, answered)
+	// The laptop's clock is an hour ahead, and that changes nothing.
+	changed := teller.engine.Answer("web-1", first.ID, answer.Reply{Kind: answer.Mine, At: answered.Add(time.Hour), Seen: seen})
 	if len(changed) != 2 || changed[0] != first {
 		t.Fatalf("%d stories changed", len(changed))
 	}
@@ -243,7 +244,7 @@ func TestWhatFollowsAnAnswerIsNotCoveredByIt(t *testing.T) {
 	}
 	// A login is somebody, and the answer says who.
 	login := teller.tell(strangerLogin(), sudo(stranger, fact.Refused))
-	if got := teller.engine.Answer("web-1", login.ID, answer.Mine, login.Began); len(got) != 1 {
+	if got := teller.engine.Answer("web-1", login.ID, answer.Reply{Kind: answer.Mine, At: login.Began, Seen: 1}); len(got) != 1 {
 		t.Error("a login was cut in two")
 	}
 }

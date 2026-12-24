@@ -3,6 +3,7 @@
 package story
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
@@ -25,6 +26,8 @@ type Moment struct {
 	Times   int           `json:"times"`
 	// Again is when it last happened, if that was more than once.
 	Again time.Time `json:"again,omitzero"`
+	// AgainSeq is the number of that entry.
+	AgainSeq uint64 `json:"again_seq,omitempty"`
 }
 
 // Reason is why a story has its verdict.
@@ -40,9 +43,11 @@ type Story struct {
 	Host   string      `json:"host"`
 	Author fact.Author `json:"author"`
 	// Lane keeps a service's trouble apart from its work.
-	Lane    string        `json:"lane"`
-	Began   time.Time     `json:"began"`
-	Last    time.Time     `json:"last"`
+	Lane  string    `json:"lane"`
+	Began time.Time `json:"began"`
+	Last  time.Time `json:"last"`
+	// LastSeq is the number of its last journal entry.
+	LastSeq uint64        `json:"last_seq"`
 	Verdict judge.Verdict `json:"verdict"`
 	Reasons []Reason      `json:"reasons,omitempty"`
 	Moments []Moment      `json:"moments"`
@@ -183,6 +188,7 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	if at.After(s.Last) {
 		s.Last = at
 	}
+	s.LastSeq = max(s.LastSeq, seq)
 	switch f.Kind {
 	case fact.LoginStarted:
 		s.Login = f.Login
@@ -213,7 +219,7 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	for i := range s.Moments {
 		if signature(s.Moments[i].Fact) == same {
 			s.Moments[i].Times += times
-			s.Moments[i].Again = at
+			s.Moments[i].Again, s.Moments[i].AgainSeq = at, seq
 			return
 		}
 	}
@@ -253,16 +259,17 @@ func (s *Story) settle() {
 func signature(f fact.Fact) string { return string(f.Kind) + "\x00" + Say(f) }
 
 // Answer records the owner's reply to a story and returns the stories that
-// changed. What a service did after the reply was made is not part of what the
-// owner saw, even if it arrived here first. It becomes a story of its own.
-func (e *Engine) Answer(host, id string, reply answer.Kind, at time.Time) []*Story {
+// changed. What a service did after the last entry the owner had seen is not
+// covered, even if it arrived here before the reply. It becomes a story of its
+// own. Clocks do not matter: the laptop's and the host's are never the same.
+func (e *Engine) Answer(host, id string, reply answer.Reply) []*Story {
 	s := e.stories[key(host, id)]
 	if s == nil {
 		return nil
 	}
-	s.Reply, s.Replied = reply, at
+	s.Reply, s.Replied = reply.Kind, reply.At
 	changed := []*Story{s}
-	if later := s.splitAfter(at); later != nil {
+	if later := s.splitAfter(reply.Seen); later != nil {
 		e.stories[key(host, later.ID)] = later
 		if e.open[s.group()] == s {
 			e.open[s.group()] = later
@@ -273,9 +280,9 @@ func (e *Engine) Answer(host, id string, reply answer.Kind, at time.Time) []*Sto
 	return changed
 }
 
-// splitAfter takes what a service did after a time out of its story. A login
+// splitAfter takes what a service did after an entry out of its story. A login
 // stays one story: the reply is about who it is.
-func (s *Story) splitAfter(at time.Time) *Story {
+func (s *Story) splitAfter(seen uint64) *Story {
 	switch s.Author.Kind {
 	case fact.Owner, fact.Stranger, fact.Robot:
 		return nil
@@ -284,11 +291,11 @@ func (s *Story) splitAfter(at time.Time) *Story {
 	var before, after []Moment
 	for _, m := range s.Moments {
 		switch {
-		case m.At.After(at):
+		case m.Seq > seen:
 			after = append(after, m)
-		case m.Again.After(at):
+		case m.AgainSeq > seen:
 			before = append(before, m)
-			after = append(after, Moment{Seq: m.Seq, At: m.Again, Fact: m.Fact, Verdict: m.Verdict, Times: 1})
+			after = append(after, Moment{Seq: m.AgainSeq, At: m.Again, Fact: m.Fact, Verdict: m.Verdict, Times: 1})
 		default:
 			before = append(before, m)
 		}
@@ -296,10 +303,14 @@ func (s *Story) splitAfter(at time.Time) *Story {
 	if len(before) == 0 || len(after) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(after, func(a, b Moment) int { return a.At.Compare(b.At) })
-	later := &Story{ID: storyID(s.Host, after[0].Seq, after[0].At), Host: s.Host, Author: s.Author, Lane: s.Lane, Began: after[0].At, Last: s.Last, Moments: after}
-	s.Moments, s.Reasons, s.Last = before, nil, at
+	slices.SortStableFunc(after, func(a, b Moment) int { return cmp.Compare(a.Seq, b.Seq) })
+	later := &Story{ID: storyID(s.Host, after[0].Seq, after[0].At), Host: s.Host, Author: s.Author, Lane: s.Lane, Began: after[0].At, Last: s.Last, LastSeq: s.LastSeq, Moments: after}
+	s.Moments, s.Reasons, s.Last, s.LastSeq = before, nil, s.Began, seen
 	for _, m := range before {
+		s.Last = latest(s.Last, m.At)
+		if m.AgainSeq <= seen {
+			s.Last = latest(s.Last, m.Again)
+		}
 		s.explain(judge.Of(m.Fact))
 	}
 	for _, m := range after {
@@ -307,6 +318,13 @@ func (s *Story) splitAfter(at time.Time) *Story {
 	}
 	later.settle()
 	return later
+}
+
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // explain adds a reason that is not there yet.

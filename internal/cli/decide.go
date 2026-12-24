@@ -51,7 +51,7 @@ func runMine(ctx context.Context, args []string, s streams) error {
 	if err != nil {
 		return err
 	}
-	answers := []answer.Answer{{Kind: answer.Mine, Host: one.Host, Story: one.ID, Origin: one.Author.Origin}}
+	answers := []answer.Answer{{Kind: answer.Mine, Host: one.Host, Story: one.ID, Origin: one.Author.Origin, Seen: one.LastSeq}}
 	said := []string{"Noted: that was you."}
 	if *always {
 		more, text, err := trustFromNowOn(one)
@@ -125,7 +125,7 @@ func runIntruder(ctx context.Context, args []string, s streams) error {
 	if one.Reply == answer.Intruder {
 		return nil
 	}
-	return d.decide(ctx, answer.Answer{Kind: answer.Intruder, Host: one.Host, Story: one.ID, Origin: one.Author.Origin})
+	return d.decide(ctx, answer.Answer{Kind: answer.Intruder, Host: one.Host, Story: one.ID, Origin: one.Author.Origin, Seen: one.LastSeq})
 }
 
 func runOrder(kind answer.Kind) func(context.Context, []string, streams) error {

@@ -101,6 +101,9 @@ type Answer struct {
 	// Origin is the author the story is about, so that a host can act without
 	// knowing about stories.
 	Origin string `json:"origin,omitempty"`
+	// Seen is the number of the last journal entry in the story when the owner
+	// answered. What a service did after that is not covered.
+	Seen uint64 `json:"seen,omitempty"`
 
 	// Recovery is the digest of the recovery code.
 	Recovery string `json:"recovery,omitempty"`
@@ -201,6 +204,9 @@ func (a Answer) Check() error {
 	case Mine, Intruder, Freeze, Thaw, Undo:
 		if a.Host == "" || a.Story == "" {
 			return errors.New("the host or the story is missing")
+		}
+		if (a.Kind == Mine || a.Kind == Intruder) && a.Seen == 0 {
+			return errors.New("it does not say how much of the story was seen")
 		}
 	default:
 		return fmt.Errorf("there is no answer %q", a.Kind)

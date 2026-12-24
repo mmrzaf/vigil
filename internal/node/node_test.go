@@ -346,7 +346,7 @@ func TestTheOwnersAnswerEndsIt(t *testing.T) {
 	f.happens("web-1", intruder)
 	f.live(time.Minute)
 	s := f.member("laptop").node.engine.All()[0]
-	f.answer(answer.Answer{Kind: answer.Mine, Host: "web-1", Story: s.ID, Origin: s.Author.Origin})
+	f.answer(answer.Answer{Kind: answer.Mine, Host: "web-1", Story: s.ID, Origin: s.Author.Origin, Seen: s.LastSeq})
 	// Long enough for a repetition, and not until the digest.
 	f.live(12 * time.Hour)
 	if got := f.chat.texts(); len(got) != 1 || !strings.Contains(got[0], "✅ web-1 · A stranger logged in") {
@@ -365,7 +365,7 @@ func TestAnAnswerThatOvertakesTheStory(t *testing.T) {
 	s := f.member("laptop").node.engine.All()[0]
 	late := &member{name: "late", key: key(t), folder: t.TempDir(), phone: &phone{chat: &chat{}, name: "late"}}
 	f.start(late)
-	f.answer(answer.Answer{Kind: answer.Intruder, Host: "web-1", Story: s.ID, Origin: s.Author.Origin})
+	f.answer(answer.Answer{Kind: answer.Intruder, Host: "web-1", Story: s.ID, Origin: s.Author.Origin, Seen: s.LastSeq})
 	f.members = append(f.members, late)
 	f.live(time.Minute)
 	if got := late.node.engine.All(); len(got) != 1 || got[0].Reply != answer.Intruder {

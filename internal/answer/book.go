@@ -50,6 +50,8 @@ type Place struct {
 type Reply struct {
 	Kind Kind
 	At   time.Time
+	// Seen is the last journal entry it covers.
+	Seen uint64
 }
 
 // Book is the sum of the owner's decisions.
@@ -125,7 +127,7 @@ func (b *Book) Apply(at time.Time, a Answer) {
 				func(habit string) bool { return habit == a.Habit })
 		}
 	case Mine, Intruder:
-		b.Replies[StoryKey(a.Host, a.Story)] = Reply{Kind: a.Kind, At: at}
+		b.Replies[StoryKey(a.Host, a.Story)] = Reply{Kind: a.Kind, At: at, Seen: a.Seen}
 	case SetRecovery:
 		if host != nil {
 			host.Recovery = a.Recovery

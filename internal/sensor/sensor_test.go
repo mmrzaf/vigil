@@ -552,7 +552,7 @@ func TestThatWasMe(t *testing.T) {
 	auth, _ := publicKey("laptop")
 	w.must(w.login(630, "deploy", "203.0.113.9", auth))
 	origin := w.one(fact.LoginStarted).Author.Origin
-	w.answer(answer.Answer{Kind: answer.Mine, Host: "web-1", Story: "abcde", Origin: origin})
+	w.answer(answer.Answer{Kind: answer.Mine, Host: "web-1", Story: "abcde", Origin: origin, Seen: 1})
 	if len(w.kernel.relabels) != 1 {
 		t.Fatal("the running session kept its label")
 	}
@@ -974,7 +974,7 @@ func TestAnAnswerEndsTheRepetition(t *testing.T) {
 	if n := len(w.of(fact.SocketReached)); n != 1 {
 		t.Fatalf("a repetition is told %d times", n)
 	}
-	w.answer(answer.Answer{Kind: answer.Intruder, Host: "web-1", Story: "abcde", Origin: w.one(fact.SocketReached).Author.Origin})
+	w.answer(answer.Answer{Kind: answer.Intruder, Host: "web-1", Story: "abcde", Origin: w.one(fact.SocketReached).Author.Origin, Seen: 1})
 	w.saw(reach)
 	if n := len(w.of(fact.SocketReached)); n != 2 {
 		t.Errorf("after the answer it is told %d times", n)

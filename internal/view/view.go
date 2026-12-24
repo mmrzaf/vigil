@@ -31,7 +31,7 @@ func (v *View) Stories(ctx context.Context, host string, since time.Time) ([]*st
 func (v *View) stories(ctx context.Context, since time.Time) ([]*story.Story, error) {
 	stories, err := v.Store.Stories(ctx, since)
 	for _, s := range stories {
-		if reply, ok := v.Book.Replies[answer.StoryKey(s.Host, s.ID)]; ok && s.Reply == "" {
+		if reply, ok := v.Book.Replies[answer.StoryKey(s.Host, s.ID)]; ok && s.Reply == "" && s.LastSeq <= reply.Seen {
 			s.Reply, s.Replied = reply.Kind, reply.At
 		}
 	}

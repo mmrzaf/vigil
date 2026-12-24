@@ -137,6 +137,7 @@ func TestRefusesNonsense(t *testing.T) {
 		"rule without a host":       {Kind: SetRule, Mode: Armed},
 		"undo that never ends":      {Kind: Undo, Host: "web-1", Story: "abcde"},
 		"answer without a story":    {Kind: Mine, Host: "web-1"},
+		"answer without an end":     {Kind: Mine, Host: "web-1", Story: "4f2a1"},
 		"recovery without a digest": {Kind: SetRecovery, Host: "web-1", Recovery: "short"},
 	} {
 		if _, err := a.Encode(); err == nil {

@@ -263,7 +263,7 @@ func (n *Node) reply(s *story.Story) []*story.Story {
 	if !ok || s.Reply == reply.Kind {
 		return nil
 	}
-	return n.engine.Answer(s.Host, s.ID, reply.Kind, reply.At)
+	return n.engine.Answer(s.Host, s.ID, reply)
 }
 
 // note is an entry of a node's journal.

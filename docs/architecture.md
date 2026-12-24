@@ -61,7 +61,7 @@ The sensor signs a short statement of its latest entry every 15 seconds. It trav
 
 1. The kernel reports a fact, or a rescan finds a difference no fact explains.
 2. The sensor adds names (which service, which key, which container), removes secrets and appends it to the journal.
-3. The node adds it to a story and judges it. Judging is a pure function of the fact. What a service does after the owner answered is a new story, even if it arrives before the answer.
+3. The node adds it to a story and judges it. Judging is a pure function of the fact. An answer names the last journal entry the owner had seen. What a service did after that is a new story, whichever arrives first and whatever the clocks say.
 4. If the verdict calls for a message, the host's own node sends it and writes a receipt. If no receipt appears in time, the next node sends it. Two messages are possible after a broken link; silence is not.
 
 5. If a model is configured, the message gets a few sentences added once it has been sent. See [decision 0009](decisions/0009-model-writes-never-decides.md).
