@@ -41,7 +41,9 @@ const (
 	sensorFolder  = "/var/lib/vigil/sensor"
 	journalFolder = "/var/lib/vigil/journal"
 	nodeFolder    = "/var/lib/vigil/node"
-	nodeSocket    = "/run/vigil-node/node.sock"
+	// knownHosts is where the node keeps the SSH keys of other hosts.
+	knownHosts = "known_hosts"
+	nodeSocket = "/run/vigil-node/node.sock"
 	// sensorID holds the sensor's public key, for the node beside it.
 	sensorID = journalFolder + "/sensor.id"
 	// groupName may read the journal and hand answers to the sensor.
@@ -394,9 +396,10 @@ func runNode(ctx context.Context, args []string, s streams) error {
 	if settings.Name == "" {
 		dialOptions = append(dialOptions, "-i", linkKeyFile(where), "-o", "IdentitiesOnly=yes", "-o", "ControlPath=none")
 	} else {
-		// The first time, a host is believed about who it is. Whoever could
-		// be in between gets nothing out of it: every entry is signed.
-		dialOptions = append(dialOptions, "-o", "StrictHostKeyChecking=accept-new")
+		// The first time, a host is believed about who it is, and from then on
+		// it has to be the same one. The file is not in .ssh, where an armed
+		// host lets no service write, this one included.
+		dialOptions = append(dialOptions, "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile="+filepath.Join(nodeFolder, knownHosts))
 	}
 	around := node.Around{Journals: map[identity.ID]string{}, Dial: node.DialSSH(dialOptions...)}
 	if settings.Name != "" {
