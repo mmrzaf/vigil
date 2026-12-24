@@ -24,7 +24,8 @@ jobs:
     # The kernel object is compiled with Debian's clang, and the tests compare
     # the programs with Debian's kernel types where they can.
     runs-on: ubuntu-24.04
-    container: debian:trixie
+    # Docker's own copy at Amazon: Docker Hub turns GitHub's machines away at times.
+    container: public.ecr.aws/docker/library/debian:trixie
     timeout-minutes: 30
     steps:
       - name: Tools
