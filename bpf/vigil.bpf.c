@@ -332,6 +332,13 @@ static __always_inline bool is_restricted_service(const struct author *author,
 	return !service || !(service->flags & (SERVICE_TRUSTED | SERVICE_CONSOLE));
 }
 
+// Whether a unit or container is still being prepared from inside its control
+// group, by systemd or a runtime. What they do then is not the service's.
+static __always_inline bool is_prepared(const struct author *author)
+{
+	return author->flags & (AUTHOR_ENTERING | AUTHOR_ARRANGING);
+}
+
 // A stranger is restricted from its first program on. Until then sshd, as
 // root, is still setting the session up.
 static __always_inline bool is_restricted_stranger(const struct author *author)
@@ -1551,13 +1558,13 @@ int BPF_PROG(on_capable, const struct cred *cred, struct user_namespace *ns, int
 		if ((opts & CAP_OPT_NOAUDIT) || BPF_CORE_READ(ns, level) != 0)
 			return 0;
 		service = service_of(&author);
-		if (!is_restricted_service(&author, service) || !service)
+		if (!is_restricted_service(&author, service))
 			return 0;
-		if (service->powers & (1ULL << (cap & 63)))
+		if (service ? service->powers & (1ULL << (cap & 63)) : is_prepared(&author))
 			return 0;
 		rule = RULE_POWER;
 	}
-	outcome = service ? decide_habit(rule, service, false) : decide(rule);
+	outcome = rule == RULE_POWER ? decide_habit(rule, service, false) : decide(rule);
 	if (!outcome)
 		return 0;
 	if (!(opts & CAP_OPT_NOAUDIT) && worth_reporting(&author, FACT_POWER, cap, 0)) {
@@ -1811,10 +1818,10 @@ int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct soc
 		service = NULL;
 	} else {
 		service = service_of(&author);
-		if (!class || class == SOCKET_PUBLIC || !service ||
-		    !is_restricted_service(&author, service))
+		if (!class || class == SOCKET_PUBLIC || !is_restricted_service(&author, service))
 			return 0;
-		if (service->reach & (1U << (class & 31)))
+		if (service ? service->reach & (1U << (class & 31)) :
+			      class == SOCKET_VIGIL || is_prepared(&author))
 			return 0;
 		// sshd, setting up a robot's session.
 		if ((author.flags & AUTHOR_ARRIVING) && class == SOCKET_SYSTEMD &&
@@ -1942,8 +1949,9 @@ static __always_inline int go_out(const void *address)
 		return 0;
 	if (author.kind == AUTHOR_SERVICE) {
 		service = service_of(&author);
-		if (!service || !is_restricted_service(&author, service) ||
-		    (service->flags & SERVICE_GOES_OUT))
+		if (!is_restricted_service(&author, service))
+			return 0;
+		if (service ? service->flags & SERVICE_GOES_OUT : is_prepared(&author))
 			return 0;
 	}
 
@@ -1973,7 +1981,7 @@ static __always_inline int go_out(const void *address)
 	if (!port)
 		return 0;
 	rule = author.kind == AUTHOR_STRANGER ? RULE_STRANGER : RULE_OUTBOUND;
-	outcome = service ? decide_habit(rule, service, true) : decide(rule);
+	outcome = rule == RULE_OUTBOUND ? decide_habit(rule, service, true) : decide(rule);
 	if (!outcome)
 		return 0;
 	if (worth_reporting(&author, FACT_OUTBOUND, port,

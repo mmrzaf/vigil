@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -276,6 +277,25 @@ func (s *Sensor) compare(ready map[string]*touch) ([]scan.Change, error) {
 	return scan.Compare(old, fresh), nil
 }
 
+// asKnownNow corrects whose change it was, when a login turned out to be
+// somebody else's while the door was left to settle.
+func (s *Sensor) asKnownNow(t *touch) *touch {
+	origin, err := strconv.ParseUint(t.author.Origin, 16, 64)
+	if err != nil {
+		return t
+	}
+	l := s.state.Logins[origin]
+	if l == nil || l.Author.Kind == t.author.Kind {
+		return t
+	}
+	corrected := *t
+	corrected.author = l.Author
+	if l.Author.Kind == fact.Owner {
+		corrected.outcome, corrected.rule = fact.Seen, ""
+	}
+	return &corrected
+}
+
 // unseen stands for a change nobody was seen making.
 var unseen = &touch{author: fact.Author{Kind: fact.Unknown}, outcome: fact.Seen}
 
@@ -312,7 +332,7 @@ func (s *Sensor) tell(ctx context.Context, changes []scan.Change, by func(string
 	var upgrader *fact.Fact
 	newDoors := false
 	for _, change := range changes {
-		t := by(change.Path)
+		t := s.asKnownNow(by(change.Path))
 		author, steps := t.author, t.steps
 		s.apply(change)
 		if change.After != nil && change.Before == nil && (change.After.IsFolder() || change.Class == fact.Accounts) {
@@ -351,7 +371,7 @@ func (s *Sensor) tell(ctx context.Context, changes []scan.Change, by func(string
 	}) {
 		author, steps := unseen.author, []fact.Step(nil)
 		if len(changes) > 0 {
-			t := by(changes[0].Path)
+			t := s.asKnownNow(by(changes[0].Path))
 			author, steps = t.author, t.steps
 		}
 		if err := s.findDoors(ctx, author, steps); err != nil {

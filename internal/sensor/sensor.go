@@ -129,6 +129,10 @@ type Sensor struct {
 	missed map[string]fact.Author
 	// lifted is until when a recovery code keeps every rule from refusing.
 	lifted time.Time
+	// expected is where the laptop was before the sensor went away, which
+	// counts until backBy.
+	expected []netip.Addr
+	backBy   time.Time
 }
 
 // state is what survives a restart.
@@ -137,19 +141,21 @@ type state struct {
 	// says after it has already been told.
 	Seq uint64 `json:"seq"`
 	// Since is when the sensor first looked at this host.
-	Since      time.Time              `json:"since"`
-	Ledger     habit.Ledger           `json:"habits"`
-	Numbers    map[string]uint32      `json:"numbers"`
-	Logins     map[uint64]*login      `json:"logins"`
-	LastLogin  uint64                 `json:"last_login"`
-	Files      scan.Snapshot          `json:"files"`
-	Setuid     scan.Snapshot          `json:"setuid"`
-	Settings   map[string][]string    `json:"settings"`
-	Packages   map[string]string      `json:"packages"`
-	Ports      map[string]openPort    `json:"ports"`
-	Containers map[string]known       `json:"containers"`
-	Changes    map[string][]versioned `json:"changes"`
-	Surveyed   surveyed               `json:"surveyed"`
+	Since     time.Time         `json:"since"`
+	Ledger    habit.Ledger      `json:"habits"`
+	Numbers   map[string]uint32 `json:"numbers"`
+	Logins    map[uint64]*login `json:"logins"`
+	LastLogin uint64            `json:"last_login"`
+	// Beside has where the owner's laptop was connected from, and when last.
+	Beside     map[netip.Addr]time.Time `json:"beside"`
+	Files      scan.Snapshot            `json:"files"`
+	Setuid     scan.Snapshot            `json:"setuid"`
+	Settings   map[string][]string      `json:"settings"`
+	Packages   map[string]string        `json:"packages"`
+	Ports      map[string]openPort      `json:"ports"`
+	Containers map[string]known         `json:"containers"`
+	Changes    map[string][]versioned   `json:"changes"`
+	Surveyed   surveyed                 `json:"surveyed"`
 	// Runs has the services that run a program from an unusual place, by its
 	// path.
 	Runs map[string][]string `json:"runs"`
@@ -210,6 +216,9 @@ func (st *state) fill() {
 	if st.Logins == nil {
 		st.Logins = map[uint64]*login{}
 	}
+	if st.Beside == nil {
+		st.Beside = map[netip.Addr]time.Time{}
+	}
 	if st.Ports == nil {
 		st.Ports = map[string]openPort{}
 	}
@@ -251,6 +260,7 @@ func (s *Sensor) Start(ctx context.Context) error {
 	if err := s.refreshGroups(ctx); err != nil {
 		return err
 	}
+	s.expectLaptop()
 	// Whoever installs Vigil is logged in, and the owner has said nothing yet.
 	if err := s.restoreLogins(ctx, s.first && s.book.Hosts[s.Name] == nil); err != nil {
 		return err

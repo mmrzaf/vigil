@@ -1368,3 +1368,86 @@ func TestWhatFollowsAReportIsNotLost(t *testing.T) {
 		both(w)
 	})
 }
+
+// A host that restarts loses the laptop's link. Its owner often comes to look
+// before the laptop has found its way back.
+func TestAfterARestartTheLaptopIsExpectedBack(t *testing.T) {
+	link, fingerprint := publicKey("link")
+	known, _ := publicKey("laptop")
+	for name, c := range map[string]struct {
+		away, after time.Duration
+		from        string
+		want        kernel.AuthorKind
+	}{
+		"at once":               {time.Minute, time.Second, "203.0.113.50", kernel.AuthorOwner},
+		"from somewhere else":   {time.Minute, time.Second, "203.0.113.51", kernel.AuthorStranger},
+		"when it does not come": {time.Minute, 3 * time.Minute, "203.0.113.50", kernel.AuthorStranger},
+		"after a long time":     {time.Hour, time.Second, "203.0.113.50", kernel.AuthorStranger},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t).start()
+			w.enrol()
+			w.answer(answer.Answer{Kind: answer.ApproveKey, Key: fingerprint, Name: "laptop link", Role: answer.Laptop})
+			w.must(w.login(610, "vigil", "203.0.113.50", link))
+			w.pass(6 * time.Second)
+			w.stop()
+			w.exit(610)
+			w.now = w.now.Add(c.away)
+			w.start()
+			w.pass(c.after)
+			w.must(w.login(611, "deploy", c.from, known))
+			if got := w.kernel.authors[611].Kind; got != c.want {
+				t.Errorf("the owner is %d", got)
+			}
+		})
+	}
+}
+
+// What somebody did just before their login was confirmed is written down
+// after it, under the name they have by then.
+func TestALateFactHasTheAuthorAsKnownNow(t *testing.T) {
+	w := newWorld(t)
+	w.write("/etc/sudoers.d/deploy", "# 0\n")
+	w.start()
+	w.enrol()
+	known, _ := publicKey("laptop")
+	w.must(w.login(620, "deploy", "203.0.113.50", known))
+	if w.kernel.authors[620].Kind != kernel.AuthorStranger {
+		t.Fatal("a login from an unknown place is the owner's")
+	}
+	w.write("/etc/sudoers.d/deploy", "# 1\n")
+	label := w.kernel.authors[620]
+	label.Flags = 0
+	w.saw(door(label, kernel.DoorOpened, 4, kernel.OutcomeWouldRefuse, "/etc/sudoers.d", "deploy"))
+	w.answer(answer.Answer{Kind: answer.ApprovePlace, Place: netip.MustParsePrefix("203.0.113.0/24")})
+	w.pass(2 * time.Second)
+	if f := w.one(fact.DoorChanged); f.Author.Kind != fact.Owner || f.Outcome != fact.Seen || f.Rule != "" {
+		t.Errorf("written down as %+v, %s by %s", f.Author, f.Outcome, f.Rule)
+	}
+}
+
+// In its first moments the kernel does not know whose control group it is,
+// and reports things that are habits too.
+func TestWhatANewUnitDoesIsLearnedAndNotToldAgain(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	reach := kernel.Fact{Kind: kernel.FactReach, Class: kernel.SocketSystemd, Author: w.service("renew"), Outcome: kernel.OutcomeSeen}
+	w.saw(reach)
+	if f := w.one(fact.HabitLearned); f.Text != "reach:systemd" {
+		t.Errorf("learned %+v", f)
+	}
+	told := len(w.facts())
+	w.pass(time.Minute)
+	before := len(w.facts())
+	w.saw(reach)
+	if got := len(w.facts()); got != before {
+		t.Errorf("a habit is news: %+v", w.facts()[told:])
+	}
+	// The system's own units need no habits.
+	trusted := reach
+	trusted.Author = w.service("apt-daily")
+	w.saw(trusted)
+	if got := len(w.facts()); got != before {
+		t.Errorf("the system's own work is news: %+v", w.facts()[before:])
+	}
+}

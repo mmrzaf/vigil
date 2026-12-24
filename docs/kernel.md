@@ -61,7 +61,7 @@ A door's value can carry the number of the only service that runs the program be
 
 For an hour after a service is new or has a new image, ordinary news is recorded and not refused: programs, going out, the bus for others than root. A program that is not from the image, runs from memory or is handed a connection is not excused, and neither is anything that gives power over the host.
 
-A control group the sensor has not looked at yet was made a moment ago by systemd or a runtime. What it does is recorded only.
+A control group the sensor has not looked at yet was made a moment ago by systemd or a runtime. What it does is recorded only, and what they do inside it while they still prepare it is not the service's and is left out.
 
 ## Refusing safely
 

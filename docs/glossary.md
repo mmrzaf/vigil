@@ -54,7 +54,7 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Answer**: a decision signed by the owner, such as "that was me" or "arm this rule". *Avoid:* command, approval, acknowledgement.
 
-**Place**: the network a login came from. A place is known once the owner confirms it.
+**Place**: the network a login came from. A place is known once the owner confirms it, and for as long as the laptop's own link comes from there. After a restart the laptop has two minutes to come back.
 
 **Proof**: a host compared with its packages. What it cannot explain is a **finding**, and the owner can **vouch** for one.
 

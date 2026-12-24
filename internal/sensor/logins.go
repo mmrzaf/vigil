@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -215,19 +216,63 @@ func kernelAuthor(kind fact.AuthorKind, origin uint64, arriving bool) kernel.Aut
 func (s *Sensor) besideLaptop() []netip.Addr {
 	var near []netip.Addr
 	for _, l := range s.state.Logins {
-		if l.Role != string(answer.Laptop) || l.Author.Kind != fact.Robot {
-			continue
-		}
-		if address, err := netip.ParseAddr(l.Login.Address); err == nil {
+		if address, ok := l.laptopAt(); ok {
 			near = append(near, address)
 		}
 	}
+	if s.Now().Before(s.backBy) {
+		near = append(near, s.expected...)
+	}
 	return near
+}
+
+const (
+	// laptopReturns is how long after a start the laptop may take to connect
+	// again. Until then its owner is believed to be where it was.
+	laptopReturns = 2 * time.Minute
+	// longestAway is how long the sensor may have been away for that.
+	longestAway = 10 * time.Minute
+)
+
+// expectLaptop remembers where the laptop was connected from until just
+// before the sensor went away. A host that restarts loses that link, and its
+// owner often comes to look before the laptop has found its way back.
+func (s *Sensor) expectLaptop() {
+	if s.Now().Sub(s.state.Alive) > longestAway {
+		return
+	}
+	for address, seen := range s.state.Beside {
+		if s.state.Alive.Sub(seen) <= time.Minute {
+			s.expected = append(s.expected, address)
+		}
+	}
+	s.backBy = s.Now().Add(laptopReturns)
+}
+
+// noteLaptop writes down where the laptop is.
+func (s *Sensor) noteLaptop() {
+	now := s.Now()
+	maps.DeleteFunc(s.state.Beside, func(_ netip.Addr, seen time.Time) bool { return now.Sub(seen) > time.Hour })
+	for _, l := range s.state.Logins {
+		if address, ok := l.laptopAt(); ok {
+			s.state.Beside[address] = now
+		}
+	}
+}
+
+// laptopAt returns where a link from the owner's laptop comes from.
+func (l *login) laptopAt() (netip.Addr, bool) {
+	if l.Role != string(answer.Laptop) || l.Author.Kind != fact.Robot {
+		return netip.Addr{}, false
+	}
+	address, err := netip.ParseAddr(l.Login.Address)
+	return address, err == nil
 }
 
 // checkLogins notes sessions' control groups and logins that ended, and looks
 // into sessions nobody labelled.
 func (s *Sensor) checkLogins(ctx context.Context) {
+	s.noteLaptop()
 	for origin, l := range s.state.Logins {
 		if s.startedAt(l.Leader) != l.Started || l.Started == "" {
 			s.endLogin(origin, l)

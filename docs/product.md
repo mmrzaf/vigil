@@ -10,7 +10,7 @@ Every process carries its author in the kernel. The author is decided once, at t
 
 | Author | How it is decided |
 | --- | --- |
-| Owner | An SSH login with an approved key from a known place, or the provider's console |
+| Owner | An SSH login with an approved key from a known place or from where your laptop's Vigil is connected, or the provider's console |
 | Stranger | Any other login. Your own key from a place nobody has confirmed counts as one until you say it was you |
 | Robot | A login with a key approved for one job, such as a tunnel or a backup. It has habits like a service |
 | Service | The systemd unit or container the process was started in |

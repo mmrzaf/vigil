@@ -72,6 +72,7 @@ The weakness of any label is a trusted process that does what a restricted one a
 - Moves to other machines on a private network are not refused for services. Only going out to public addresses is.
 - Programs in an owner's session that opened their sockets before Vigil came are found when the sensor next looks, at the latest ten minutes after it starts.
 - Habits describe what a service did while rehearsing. If it was already compromised, so are its habits. `vigil prove` lists what nothing explains.
+- An approved key counts as the owner's at the address the laptop's link comes from. Somebody with a stolen key behind the same address, such as in the same café, is taken for the owner. Loopback never counts, and an address many people share can be marked with `vigil place share`.
 - When one server first connects to another, it believes the SSH key it meets and holds the other to it from then on. Somebody in between at that moment could read the copied journals. They could not change an entry or answer for the owner.
 - `vigil prove` believes the host's kernel. `--deep` finds changed files on a host whose lists were edited, and not on one whose kernel lies about files.
 

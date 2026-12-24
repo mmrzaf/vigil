@@ -63,10 +63,36 @@ func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
 		s.Log.Warn("the kernel reported something unknown", "kind", uint32(k.Kind))
 		return
 	}
-	if s.observe(ctx, k, f) == habit.NowLearned {
+	if s.isExpected(ctx, k, f) || s.observe(ctx, k, f) == habit.NowLearned {
 		return
 	}
 	s.recordOnce(repeatKey(f), f)
+}
+
+// isExpected reports whether the kernel would have let this through without a
+// word, had it known the service. It does not know a control group in its
+// first moments, and reports what happens there.
+func (s *Sensor) isExpected(ctx context.Context, k kernel.Fact, f fact.Fact) bool {
+	if k.Author.Kind != kernel.AuthorService || k.Service != 0 || f.Outcome != fact.Seen {
+		return false
+	}
+	r := s.running[k.Author.Origin]
+	if r == nil {
+		r = s.identify(ctx, groups.Gone(k.GroupName))
+	}
+	service := s.describe(r.name, r.flags, r.started)
+	if service.Flags&(kernel.ServiceTrusted|kernel.ServiceConsole) != 0 {
+		return true
+	}
+	switch k.Kind {
+	case kernel.FactReach:
+		return service.Reach&(1<<k.Class) != 0
+	case kernel.FactOutbound:
+		return service.Flags&kernel.ServiceGoesOut != 0
+	case kernel.FactPower:
+		return service.Powers&(1<<k.Detail) != 0
+	}
+	return false
 }
 
 // greetings are written by the login itself, on behalf of whoever logs in.
