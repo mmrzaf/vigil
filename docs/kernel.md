@@ -55,7 +55,7 @@ A door is found in four ways, because a file can be reached in more than one:
 
 Making a hard link to a door counts as changing it. Folders with doors anywhere below them (`above`) cannot be moved or replaced by a service.
 
-A door's value can carry the number of the only service that runs the program behind it. That service may change it, because it gains nothing by it.
+A door's value can carry the number of the only service that runs the program behind it. That service may change it, because it gains nothing by it. The node's folder carries the node's number in the same way.
 
 ## What a new version excuses
 

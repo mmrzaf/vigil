@@ -1015,7 +1015,7 @@ static __always_inline __u32 class_of_file(struct dentry *dentry, struct inode *
 }
 
 // The class of a folder all of whose entries are doors.
-static __always_inline __u32 class_of_folder(struct inode *folder)
+static __always_inline __u32 class_of_folder(struct inode *folder, const struct service *service)
 {
 	struct inode_key key;
 	__u32 *class;
@@ -1024,7 +1024,7 @@ static __always_inline __u32 class_of_folder(struct inode *folder)
 		return 0;
 	key = key_of(folder);
 	class = bpf_map_lookup_elem(&doors, &key);
-	return class ? *class : 0;
+	return class ? class_for(*class, service) : 0;
 }
 
 static __always_inline __u32 door_class(struct dentry *dentry, struct inode *folder,
@@ -1032,7 +1032,7 @@ static __always_inline __u32 door_class(struct dentry *dentry, struct inode *fol
 {
 	__u32 class = class_of_file(dentry, folder, service);
 
-	return class ? class : class_of_folder(folder);
+	return class ? class : class_of_folder(folder, service);
 }
 
 // Whether an entry of a home folder is hidden, which is where programs keep
@@ -1142,9 +1142,9 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 	if (!class)
 		class = class_of_file(dentry, dir, service);
 	if (!class && to)
-		class = class_of_folder(to_dir);
+		class = class_of_folder(to_dir, service);
 	if (!class)
-		class = class_of_folder(dir);
+		class = class_of_folder(dir, service);
 
 	if (is_restricted_stranger(&author)) {
 		if (in_temporary(BPF_CORE_READ(folder, dentry)) &&
@@ -1688,6 +1688,13 @@ int BPF_PROG(on_ioctl, struct file *file, unsigned int command, unsigned long ar
 	return use_power(POWER_TYPE);
 }
 
+static __always_inline bool is_guarded(const struct author *author)
+{
+	struct service *service = service_of(author);
+
+	return service && (service->flags & SERVICE_GUARDED);
+}
+
 // One process acting on another.
 static __always_inline int touch_process(struct task_struct *target, __u32 kind, __u32 detail,
 					 bool guard_only_vigil)
@@ -1712,7 +1719,7 @@ static __always_inline int touch_process(struct task_struct *target, __u32 kind,
 		rule = RULE_STRANGER;
 	else if (!is_restricted_service(&author, service))
 		return 0;
-	else if (other.flags & AUTHOR_VIGIL)
+	else if ((other.flags & AUTHOR_VIGIL) || is_guarded(&other))
 		rule = RULE_SELF;
 	else if (guard_only_vigil || !service ||
 		 (service->powers & (1ULL << CAP_SYS_PTRACE)))

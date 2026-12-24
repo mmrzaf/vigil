@@ -1173,7 +1173,7 @@ func TestProgramsFromUnusualPlacesAreDoors(t *testing.T) {
 		key, _ := kernel.NewNameKey(folder, name)
 		return w.kernel.named[key]
 	}
-	if want := kernel.OnlyRunBy(doorNumbers[fact.Programs], w.sensor.number("nightly")); value("nightly") != want {
+	if want := kernel.OnlyFor(doorNumbers[fact.Programs], w.sensor.number("nightly")); value("nightly") != want {
 		t.Errorf("a program of one service is guarded as %x, want %x", value("nightly"), want)
 	}
 	if value("shared") != doorNumbers[fact.Programs] {
@@ -1478,18 +1478,27 @@ func TestALoginThatEndedKeepsItsName(t *testing.T) {
 	}
 }
 
-// The folder of Vigil's own files is a door, and so is each folder in it that
-// only the sensor writes to.
+// The folder of Vigil's own files is a door, and so is each folder in it. Only
+// the sensor writes to its own, and only the node to the node's.
 func TestVigilsOwnFoldersAreGuarded(t *testing.T) {
 	w := newWorld(t)
-	for _, folder := range []string{"journal", "sensor", "node"} {
-		w.write("/var/lib/vigil/"+folder+"/x", "")
+	for _, file := range []string{"journal/x", "sensor/x", "node/x", "node/journal/x"} {
+		w.write("/var/lib/vigil/"+file, "")
 	}
+	node := w.service("vigil-node")
 	w.start()
-	for folder, guarded := range map[string]bool{"/var/lib/vigil": true, "/var/lib/vigil/journal": true, "/var/lib/vigil/sensor": true, "/var/lib/vigil/node": false} {
+	self := doorNumbers[fact.Self]
+	nodes := kernel.OnlyFor(self, w.kernel.services[node.Origin].ID)
+	for folder, want := range map[string]uint32{
+		"/var/lib/vigil": self, "/var/lib/vigil/journal": self, "/var/lib/vigil/sensor": self,
+		"/var/lib/vigil/node": nodes, "/var/lib/vigil/node/journal": nodes,
+	} {
 		key, ok := w.sensor.inodeOf(folder)
-		if !ok || (w.kernel.doors[key] == doorNumbers[fact.Self]) != guarded {
-			t.Errorf("%s is guarded as %d, want %v", folder, w.kernel.doors[key], guarded)
+		if !ok || w.kernel.doors[key] != want {
+			t.Errorf("%s is guarded as %x, want %x", folder, w.kernel.doors[key], want)
 		}
+	}
+	if nodes == self || w.kernel.services[node.Origin].Flags&kernel.ServiceGuarded == 0 {
+		t.Error("the node itself is not guarded")
 	}
 }

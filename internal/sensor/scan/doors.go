@@ -194,6 +194,8 @@ var fixedDoors = []Door{
 	{Path: "/var/lib/vigil", Class: fact.Self, Folder: true},
 	{Path: "/var/lib/vigil/journal", Class: fact.Self, Folder: true, Unwatched: true},
 	{Path: "/var/lib/vigil/sensor", Class: fact.Self, Folder: true, Unwatched: true},
+	{Path: "/var/lib/vigil/node", Class: fact.Self, Folder: true, Unwatched: true},
+	{Path: "/var/lib/vigil/node/journal", Class: fact.Self, Folder: true, Unwatched: true},
 	{Path: "/usr/bin/vigil", Class: fact.Self},
 
 	// Everything else in /etc is recorded, so that "who changed this" has an

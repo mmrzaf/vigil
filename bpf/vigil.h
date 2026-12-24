@@ -115,6 +115,8 @@ enum service_flags {
 	SERVICE_CONSOLE = 1 << 5,
 	// The systemd of one account, which starts units as the first one does.
 	SERVICE_MANAGER = 1 << 6,
+	// Vigil's node: no other service may signal it or look into it.
+	SERVICE_GUARDED = 1 << 7,
 };
 
 // Powers beyond the capability numbers, kept in the same bit set.

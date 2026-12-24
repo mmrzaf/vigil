@@ -121,6 +121,9 @@ func (s *Sensor) identify(ctx context.Context, group groups.Group) *running {
 		if matches(consoles, group.Name) {
 			r.flags |= kernel.ServiceConsole
 		}
+		if group.Name == nodeService {
+			r.flags |= kernel.ServiceGuarded
+		}
 		if matches(movers, group.Name) {
 			r.flags |= kernel.ServiceRuntime
 		}
@@ -316,7 +319,7 @@ const userManager = "user manager"
 var builtIn = map[string]given{
 	"ssh": sshServer, "sshd": sshServer,
 	// Without it nobody is told anything.
-	"vigil-node": {
+	nodeService: {
 		programs: []string{"/usr/bin/vigil", "/usr/bin/ssh", "/usr/bin/dash"},
 		reach:    []fact.SocketClass{fact.VigilSock}, outbound: true,
 	},

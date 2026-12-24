@@ -106,9 +106,10 @@ const (
 	TreeArranged uint32 = 1 << 10
 )
 
-// OnlyRunBy adds the number of the only service that runs the program behind
-// a door to the door's class. That service may change it.
-func OnlyRunBy(class, service uint32) uint32 { return class | service<<doorClassBits }
+// OnlyFor adds the number of the one service that may change what is behind a
+// door to the door's class: the only one that runs a program, or the one a
+// folder belongs to.
+func OnlyFor(class, service uint32) uint32 { return class | service<<doorClassBits }
 
 // Why a program start was reported.
 const (
@@ -127,6 +128,7 @@ const (
 	ServiceRuntime   uint32 = 1 << 4
 	ServiceManager   uint32 = 1 << 6
 	ServiceConsole   uint32 = 1 << 5
+	ServiceGuarded   uint32 = 1 << 7
 )
 
 // Which part of a service's life a program habit belongs to. The bits are

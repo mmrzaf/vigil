@@ -738,11 +738,20 @@ func (s *Sensor) pushAbove() error {
 	return s.Kernel.SetAbove(above)
 }
 
+// nodeService is the unit of the part of Vigil that tells the owner, and
+// nodeFolders are where it keeps its own files.
+const nodeService = "vigil-node"
+
+var nodeFolders = []string{"/var/lib/vigil/node", "/var/lib/vigil/node/journal"}
+
 // doorValue is a door's class for the kernel. A service may change a program
-// that nobody but itself runs.
+// that nobody but itself runs, and the node its own folders.
 func (s *Sensor) doorValue(name string, class fact.DoorClass) uint32 {
 	if by := s.state.Runs[name]; len(by) == 1 {
-		return kernel.OnlyRunBy(doorNumbers[class], s.number(by[0]))
+		return kernel.OnlyFor(doorNumbers[class], s.number(by[0]))
+	}
+	if slices.Contains(nodeFolders, name) {
+		return kernel.OnlyFor(doorNumbers[class], s.number(nodeService))
 	}
 	return doorNumbers[class]
 }

@@ -87,7 +87,7 @@ func TestConstantsMatchTheHeader(t *testing.T) {
 		"PROGRAM_NEW": ProgramNew, "PROGRAM_IN_MEMORY": ProgramInMemory, "PROGRAM_CHANGED": ProgramChanged,
 		"PROGRAM_ON_NETWORK": ProgramOnNetwork,
 		"SERVICE_TRUSTED":    ServiceTrusted, "SERVICE_CONTAINER": ServiceContainer, "SERVICE_SETTLING": ServiceSettling,
-		"SERVICE_GOES_OUT": ServiceGoesOut, "SERVICE_RUNTIME": ServiceRuntime, "SERVICE_CONSOLE": ServiceConsole, "SERVICE_MANAGER": ServiceManager,
+		"SERVICE_GOES_OUT": ServiceGoesOut, "SERVICE_RUNTIME": ServiceRuntime, "SERVICE_CONSOLE": ServiceConsole, "SERVICE_MANAGER": ServiceManager, "SERVICE_GUARDED": ServiceGuarded,
 		"HABIT_STARTUP": HabitStartup, "HABIT_VIA_RUNTIME": HabitViaRuntime,
 		"POWER_TYPE": PowerType, "POWER_MOUNT": PowerMount, "POWER_SETTINGS": PowerSettings, "POWER_RAW_DISK": PowerRawDisk, "POWER_GROUPS": PowerGroups,
 		"SOCKET_DOCKER": SocketDocker, "SOCKET_CONTAINERD": SocketContainerd, "SOCKET_SYSTEMD": SocketSystemd,
