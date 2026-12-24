@@ -92,7 +92,7 @@ func (s *Story) serviceTitle() string {
 		case "program-on-network":
 			return pick(name+" was kept from handing out a connection", name+" handed a connection to an unusual program")
 		case "new-port-of-service":
-			return pick(name+" was kept from opening a port", name+" opened a new port to the internet")
+			return pick(name+" was kept from opening a port", name+" opened a new port to the outside")
 		case "first-shell":
 			return pick(name+" was kept from starting a shell", name+" started a shell")
 		case "new-behavior-refused":
@@ -141,7 +141,7 @@ func (s *Story) workTitle() string {
 		switch m.Fact.Kind {
 		case fact.PortOpened:
 			if m.Fact.Network != nil && m.Fact.Network.Public {
-				return fmt.Sprintf("Port %d is open to the internet", m.Fact.Network.Port)
+				return fmt.Sprintf("Port %d listens to the outside", m.Fact.Network.Port)
 			}
 		case fact.SensorStopping:
 			return "Vigil was stopped"

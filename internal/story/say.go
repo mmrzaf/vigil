@@ -218,7 +218,7 @@ func phrasePort(f fact.Fact) (done, attempt string) {
 		return "Closed " + what, "close " + what
 	}
 	if f.Network.Public {
-		return "Opened " + what + " to the internet", "open " + what + " to the internet"
+		return "Opened " + what + " to the outside", "open " + what + " to the outside"
 	}
 	return "Opened " + what + " inside the host", "open " + what + " inside the host"
 }

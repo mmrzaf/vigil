@@ -443,6 +443,11 @@ func TestPorts(t *testing.T) {
 	for _, p := range ports {
 		got[p.Key()] = p
 	}
+	// On a bridge between containers it answers nobody outside the host.
+	bridge := Port{Protocol: "tcp", Address: netip.MustParseAddr("172.18.0.1"), Port: 8080}
+	if bridge.Public() || !(Port{Address: netip.MustParseAddr("203.0.113.7")}).Public() {
+		t.Error("a private address counts as public, or a public one does not")
+	}
 	for name, public := range map[string]bool{
 		"tcp 0.0.0.0:22": true, "tcp 127.0.0.1:5432": false, "tcp [::1]:80": false, "tcp [::]:443": true, "udp 0.0.0.0:514": true,
 	} {

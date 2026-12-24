@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -352,9 +353,39 @@ func (k *Kernel) pass(name string) error {
 	return nil
 }
 
+// SetOwnAuthor labels every thread of this process. The kernel keeps a label
+// for each, and this program has several before it gets to do anything. A
+// thread inherits the label of the one that makes it, so the passes end when
+// one finds nothing new.
+func (k *Kernel) SetOwnAuthor(author Author) error {
+	labelled := map[int]bool{}
+	for {
+		threads, err := os.ReadDir("/proc/self/task")
+		if err != nil {
+			return fmt.Errorf("list the threads of this process: %w", err)
+		}
+		news := false
+		for _, thread := range threads {
+			id, err := strconv.Atoi(thread.Name())
+			if err != nil || labelled[id] {
+				continue
+			}
+			if err := k.label(id, unix.PIDFD_THREAD, author); err != nil && !errors.Is(err, unix.ESRCH) {
+				return err
+			}
+			labelled[id], news = true, true
+		}
+		if !news {
+			return nil
+		}
+	}
+}
+
 // SetAuthor labels one process. Its children inherit the label.
-func (k *Kernel) SetAuthor(pid int, author Author) error {
-	fd, err := unix.PidfdOpen(pid, 0)
+func (k *Kernel) SetAuthor(pid int, author Author) error { return k.label(pid, 0, author) }
+
+func (k *Kernel) label(pid, flags int, author Author) error {
+	fd, err := unix.PidfdOpen(pid, flags)
 	if err != nil {
 		return fmt.Errorf("open process %d: %w", pid, err)
 	}

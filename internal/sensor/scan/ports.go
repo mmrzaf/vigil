@@ -29,7 +29,10 @@ type Port struct {
 }
 
 // Public reports whether the port can be reached from outside the host.
-func (p Port) Public() bool { return !p.Address.Unmap().IsLoopback() }
+func (p Port) Public() bool {
+	address := p.Address.Unmap()
+	return address.IsUnspecified() || (address.IsGlobalUnicast() && !address.IsPrivate())
+}
 
 // Key names the port regardless of who holds it.
 func (p Port) Key() string {

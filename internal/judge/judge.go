@@ -153,7 +153,7 @@ var Table = []Line{
 	{"unseen-change", Notice, "This changed while nobody was watching.", func(f fact.Fact) bool {
 		return by(f, fact.Unknown) && (f.Kind == fact.DoorChanged || f.Kind == fact.PackagesChanged)
 	}},
-	{"unseen-port", Page, "A port was opened to the internet and nothing explains it.", func(f fact.Fact) bool {
+	{"unseen-port", Page, "A port was opened to the outside and nothing explains it.", func(f fact.Fact) bool {
 		return by(f, fact.Unknown) && f.Kind == fact.PortOpened && public(f)
 	}},
 
@@ -173,10 +173,10 @@ var Table = []Line{
 		return f.Kind == fact.DoorChanged && f.Door != nil && f.Door.Class == fact.LoginRule &&
 			slices.ContainsFunc(f.Door.Details, func(d fact.Detail) bool { return d.What == fact.WeakerDetail })
 	}},
-	{"new-port-of-service", Page, "A service opened a port to the internet that it did not have before.", func(f fact.Fact) bool {
+	{"new-port-of-service", Page, "A service opened a port to the outside that it did not have before.", func(f fact.Fact) bool {
 		return serving(f) && f.Kind == fact.PortOpened && public(f) && broke(f)
 	}},
-	{"new-public-port", Notice, "A port was opened to the internet.", func(f fact.Fact) bool {
+	{"new-public-port", Notice, "A port was opened to the outside.", func(f fact.Fact) bool {
 		// A deployer opens ports for the containers it starts.
 		return f.Kind == fact.PortOpened && public(f) && (!serving(f) || f.Author.Via != "")
 	}},

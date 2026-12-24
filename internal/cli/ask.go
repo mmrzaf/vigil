@@ -348,7 +348,7 @@ func runDoors(ctx context.Context, args []string, s streams) error {
 		{"Keys that open an account", doors.Keys, "none"},
 		{"Accounts somebody can use", doors.Accounts, "none"},
 		{"Who may become somebody else", doors.Sudo, "nobody, through sudo"},
-		{"Open to the outside", doors.Ports, "nothing"},
+		{"Listening to the outside, unless a firewall keeps it closed", doors.Ports, "nothing"},
 		{"Containers that can control the host", doors.Containers, "none"},
 		{"Services that can control the host", doors.Strong, "none"},
 		{"Changed while nobody was watching", doors.Loose, ""},

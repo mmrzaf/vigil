@@ -145,7 +145,9 @@ func (s *Sensor) OnLogin(ctx context.Context) func(int, io.Reader) any {
 		var err error
 		if waiting := s.Do(ctx, func() {
 			err = s.Arrive(ctx, Arrival{Helper: pid, User: r.User, Address: r.Address, Auth: r.Auth})
-			if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				s.Log.Info("a login ended before it got its label", "user", r.User)
+			} else if err != nil {
 				s.Log.Error("cannot label a login", "user", r.User, "error", err)
 			}
 		}); waiting != nil {

@@ -33,6 +33,7 @@ import (
 // Kernel is what the sensor needs from the kernel part.
 type Kernel interface {
 	SetAuthor(pid int, author kernel.Author) error
+	SetOwnAuthor(author kernel.Author) error
 	AuthorOf(pid int) (kernel.Author, error)
 	Relabel(from uint64, to kernel.Author) error
 	LabelRunning() error
@@ -249,7 +250,7 @@ func (s *Sensor) isFirstDay() bool { return s.Now().Sub(s.state.Since) < firstDa
 // Start brings the kernel up to date. When it returns, logins are labelled
 // and the rules count. LookAround is due next.
 func (s *Sensor) Start(ctx context.Context) error {
-	if err := s.Kernel.SetAuthor(os.Getpid(), kernel.Author{Kind: kernel.AuthorSystem, Flags: kernel.AuthorVigil}); err != nil {
+	if err := s.Kernel.SetOwnAuthor(kernel.Author{Kind: kernel.AuthorSystem, Flags: kernel.AuthorVigil}); err != nil {
 		return err
 	}
 	s.first = s.state.Since.IsZero()

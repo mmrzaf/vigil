@@ -321,6 +321,7 @@ func (k *fakeKernel) SetNamedDoors(d map[kernel.NameKey]uint32) error { k.named 
 func (k *fakeKernel) SetSockets(map[kernel.InodeKey]uint32) error     { return nil }
 func (k *fakeKernel) SetTemporary(map[kernel.InodeKey]uint32) error   { return nil }
 func (k *fakeKernel) SetShells([]string) error                        { return nil }
+func (k *fakeKernel) SetOwnAuthor(a kernel.Author) error              { return k.SetAuthor(os.Getpid(), a) }
 func (k *fakeKernel) SetRule(r kernel.Rule, m kernel.Mode) error      { k.rules[r] = m; return nil }
 func (k *fakeKernel) Beat() error                                     { k.beats++; return nil }
 func (k *fakeKernel) ReportAgain(origin uint64) error                 { k.again = append(k.again, origin); return nil }

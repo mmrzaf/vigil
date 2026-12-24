@@ -380,7 +380,7 @@ func (s *Sensor) adopt(ctx context.Context, id uint64, r *running, why fact.Logi
 	}
 	slices.Sort(pids)
 	leader := pids[0]
-	l := fact.Login{User: r.group.User, Method: "unknown"}
+	l := fact.Login{User: s.accountName(r.group.User), Method: "unknown"}
 	found := false
 	for _, pid := range pids {
 		if program, err := os.Readlink(s.proc(pid, "exe")); err != nil || !strings.HasPrefix(program, "/usr/lib/openssh/sshd-session") {

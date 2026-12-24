@@ -71,7 +71,7 @@ func (s *Sensor) inventory(ctx context.Context) (fact.Inventory, error) {
 		if person.CanLogIn() {
 			held.About = "can log in"
 		}
-		if len(person.Strong) > 0 {
+		if len(person.Strong) > 0 && person.UID != "0" {
 			held.About += ", and is as good as root through " + strings.Join(person.Strong, " and ")
 		}
 		switch {
