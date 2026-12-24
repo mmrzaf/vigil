@@ -704,6 +704,12 @@ def _(lab):
     return lab.owner("cd /tmp && printf 'FROM shop:1\\nRUN echo built > /etc/built\\n' > Dockerfile.x && sudo docker build -q -f Dockerfile.x .", timeout=120).returncode == 0
 
 
+@work("an image build runs what it has just made")
+def _(lab):
+    return lab.owner("cd /tmp && printf 'FROM shop:1\\nRUN printf \"#!/bin/sh\\\\necho made\" > /made && chmod 755 /made && /made > /etc/made\\n' > Dockerfile.y "
+                     "&& sudo docker build -q --no-cache -f Dockerfile.y .", timeout=120).returncode == 0
+
+
 @work("the owner looks into a container")
 def _(lab):
     return "uid=0" in lab.owner("sudo docker exec shop-web-1 sh -c id").stdout
