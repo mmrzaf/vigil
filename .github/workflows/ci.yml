@@ -22,17 +22,12 @@ jobs:
   check:
     name: Check
     # The kernel object is compiled with Debian's clang, and the tests compare
-    # the programs with Debian's kernel types where they can.
+    # the programs with Debian's kernel types where they can. So the checks run
+    # in Debian, in a container that is started by hand: a registry that turns
+    # GitHub's shared machines away for a while must not stop a release.
     runs-on: ubuntu-24.04
-    # Docker's own copy at Amazon: Docker Hub turns GitHub's machines away at times.
-    container: public.ecr.aws/docker/library/debian:trixie
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
-      - name: Tools
-        run: |
-          apt-get update -qq
-          apt-get install -qq -y --no-install-recommends ca-certificates git make clang llvm libbpf-dev shellcheck openssh-client dpkg-dev curl gcc libc6-dev
-
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
@@ -43,15 +38,31 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Linters
+      - name: Debian
         run: |
+          for source in docker.io/library mirror.gcr.io/library public.ecr.aws/docker/library; do
+            if docker pull --quiet "$source/debian:trixie"; then
+              docker tag "$source/debian:trixie" debian-for-checks
+              exit 0
+            fi
+          done
+          echo "no registry gave the Debian image" >&2
+          exit 1
+
+      - name: Check and fuzz
+        run: |
+          goroot="$(go env GOROOT)" modules="$(go env GOMODCACHE)" cache="$(go env GOCACHE)"
+          mkdir -p "$modules" "$cache"
+          docker run --rm --interactive \
+            --volume "$PWD:/src" --workdir /src \
+            --volume "$goroot:$goroot:ro" --volume "$modules:$modules" --volume "$cache:$cache" \
+            --env "GOMODCACHE=$modules" --env "GOCACHE=$cache" --env "PATH=$goroot/bin:/root/go/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            debian-for-checks bash -euo pipefail -s <<'END'
+          apt-get update -qq
+          apt-get install -qq -y --no-install-recommends ca-certificates git make clang llvm libbpf-dev shellcheck openssh-client dpkg-dev curl gcc libc6-dev >/dev/null
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           go install golang.org/x/vuln/cmd/govulncheck@latest
-
-      - name: Check
-        run: |
-          git config --global --add safe.directory "$PWD"
+          git config --global --add safe.directory /src
           make check
-
-      - name: Fuzz
-        run: FUZZ_TIME=10s make fuzz
+          FUZZ_TIME=10s make fuzz
+          END
