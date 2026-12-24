@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"crypto/ed25519"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -670,5 +671,67 @@ func TestARealRun(t *testing.T) {
 	}
 	if !web.node.isUp("") && !laptop.node.isUp("web-1") {
 		t.Error("the link is not up")
+	}
+}
+
+// The store can be busy for longer than a write waits, as when the disk hangs.
+// What was read from a journal then must not be skipped.
+func TestABusyStoreLosesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFleet(t, "web-1")
+	web := f.member("web-1")
+	web.node.Now = time.Now
+	folder, key := filepath.Join(t.TempDir(), "sensor"), key(t)
+	id := identity.OfPrivate(key)
+	sensor, _, err := journal.OpenWriter(folder, key, 0)
+	f.must(err)
+	defer sensor.Close()
+	add := func() {
+		body, err := fact.Fact{Kind: fact.SensorStarted, Author: fact.Author{Kind: fact.System}, Outcome: fact.Seen}.Encode()
+		f.must(err)
+		_, err = sensor.Append(time.Now(), body)
+		f.must(err)
+	}
+	add()
+	ctx, cancel := context.WithCancel(t.Context())
+	var running sync.WaitGroup
+	running.Go(func() {
+		if err := web.node.feed(ctx, id, folder); err != nil {
+			t.Error(err)
+		}
+	})
+	defer func() { cancel(); running.Wait() }()
+	arrived := func(want uint64) bool {
+		for limit := time.Now().Add(10 * time.Second); time.Now().Before(limit); time.Sleep(10 * time.Millisecond) {
+			if head, err := web.node.Store.Head(ctx, id); err == nil && head.Seq == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !arrived(1) {
+		t.Fatal("the first entry does not arrive")
+	}
+
+	file, _ := ReadFolders(web.folder)
+	other, err := sql.Open("sqlite", file)
+	f.must(err)
+	defer other.Close()
+	conn, err := other.Conn(ctx)
+	f.must(err)
+	_, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+	f.must(err)
+	add()
+	time.Sleep(6 * time.Second)
+	_, err = conn.ExecContext(ctx, "ROLLBACK")
+	f.must(err)
+	add()
+	if !arrived(3) {
+		t.Fatal("the entries after a busy time do not arrive")
+	}
+	entries, _, err := web.node.Store.After(ctx, id, 0, 10)
+	f.must(err)
+	if len(entries) != 3 {
+		t.Errorf("%d of 3 entries are in the store", len(entries))
 	}
 }

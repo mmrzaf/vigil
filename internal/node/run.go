@@ -168,7 +168,7 @@ func (n *Node) feed(ctx context.Context, id identity.ID, folder string) error {
 		return err
 	}
 	reader := journal.OpenReader(folder, head.Seq)
-	defer reader.Close()
+	defer func() { reader.Close() }()
 	failed := ""
 	for {
 		entries, err := reader.Next(readAtOnce)
@@ -180,6 +180,15 @@ func (n *Node) feed(ctx context.Context, id identity.ID, folder string) error {
 			}
 			if err == nil && len(entries) == readAtOnce {
 				continue
+			}
+			if err != nil {
+				// What was read is not in the store, so it is read again.
+				if head, unknown := n.Store.Head(ctx, id); unknown == nil {
+					reader.Close()
+					reader = journal.OpenReader(folder, head.Seq)
+				} else {
+					err = errors.Join(err, unknown)
+				}
 			}
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) && ctx.Err() == nil && err.Error() != failed {
