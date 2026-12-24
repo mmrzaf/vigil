@@ -1,6 +1,7 @@
 MODULE := github.com/mmrzaf/vigil
 VERSION ?= $(shell git describe --tags --dirty --always 2>/dev/null | sed 's/^v//' | grep . || echo dev)
-COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)
+# A build with changes that no commit holds says so.
+COMMIT ?= $(shell git describe --always --abbrev=12 --exclude='*' --dirty=-changed 2>/dev/null || echo none)
 # The build date is the commit date, so rebuilding a commit gives the same binary.
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 DATE ?= $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%Y-%m-%dT%H:%M:%SZ)
