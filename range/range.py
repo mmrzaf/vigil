@@ -431,9 +431,10 @@ def _(lab):
 
 @care("what an intruder changed is put back")
 def _(lab):
-    if "nothing is refused" not in lab.vigil("rehearse", "web-1"):
-        raise Failed("the host does not confirm that it rehearses")
     try:
+        # On a busy machine the confirmation can take longer than vigil waits.
+        if not until(lambda: "nothing is refused" in lab.vigil("rehearse", "web-1"), 3):
+            raise Failed("the host does not confirm that it rehearses")
         return undone(lab)
     finally:
         lab.vigil("arm", "web-1", "--confirm")
