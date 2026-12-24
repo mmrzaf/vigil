@@ -138,7 +138,11 @@ func runSensor(ctx context.Context, args []string, s streams) error {
 		return err
 	}
 	facts := make(chan kernel.Fact, 4096)
-	context.AfterFunc(ctx, func() { k.Close() })
+	context.AfterFunc(ctx, func() {
+		if err := k.StopReading(); err != nil {
+			log.Error("cannot stop reading from the kernel", "error", err)
+		}
+	})
 	tasks.Go(func() {
 		defer close(facts)
 		for {

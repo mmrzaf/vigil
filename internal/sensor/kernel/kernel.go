@@ -285,6 +285,10 @@ func (k *Kernel) Keep() (removed bool, err error) {
 	return removed, nil
 }
 
+// StopReading ends a Read that waits, and leaves the rest open: the rules are
+// let go through it afterwards.
+func (k *Kernel) StopReading() error { return k.reader.Close() }
+
 // Close lets go of the kernel part and leaves it running.
 func (k *Kernel) Close() error {
 	var errs []error
