@@ -131,7 +131,7 @@ With `[model]` set, a page that has been sent gets two or three plain sentences 
 
 Install the new package on the laptop and on each server, or run `vigil enroll` again, which copies the laptop's version over. Labels and habits survive, and the rules let go for the few seconds in between.
 
-To remove it from a server: `sudo vigil setup --remove`, then `vigil remove web-1` on the laptop. This takes the rules out of the kernel and the lines out of PAM and sshd. `/etc/vigil` and `/var/lib/vigil` stay until you delete them.
+To remove it from a server: `sudo vigil setup --remove`, then `vigil remove web-1` on the laptop. This takes the rules out of the kernel and the lines out of PAM and sshd. `/etc/vigil` and `/var/lib/vigil` stay until you delete them. Removing the package does the same on the server. Installing it again starts nothing until you run `vigil enroll`.
 
 ## When something is wrong
 

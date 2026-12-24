@@ -17,8 +17,10 @@ const StatusNote = "status"
 type Heard struct {
 	At       time.Time `json:"at,omitzero"`
 	Stopping bool      `json:"stopping,omitempty"`
-	Linked   bool      `json:"linked"`
-	Error    string    `json:"error,omitempty"`
+	// Resting names the rules that are armed and refuse nothing for now.
+	Resting []string `json:"resting,omitempty"`
+	Linked  bool     `json:"linked"`
+	Error   string   `json:"error,omitempty"`
 	// Missing is set when the host says it wrote more than it shows.
 	Missing bool `json:"missing,omitempty"`
 	// Off is how far the host's clock is from this machine's. It is only known
@@ -31,6 +33,10 @@ type NodeStatus struct {
 	At    time.Time        `json:"at"`
 	Hosts map[string]Heard `json:"hosts"`
 }
+
+// Resting is shown instead of the mode of a rule that is armed and refuses
+// nothing for now.
+const Resting = "resting"
 
 // HostStatus is how one host is doing.
 type HostStatus struct {
@@ -72,6 +78,9 @@ func (v *View) Status(ctx context.Context, now time.Time) (Status, error) {
 		h := HostStatus{Name: name, Since: host.Since, Rules: map[string]string{}, Heard: noted.Hosts[name]}
 		for _, rule := range fact.Rules {
 			h.Rules[string(rule)] = string(host.Rules[rule])
+			if host.Rules[rule] == answer.Armed && slices.Contains(h.Heard.Resting, string(rule)) {
+				h.Rules[string(rule)] = Resting
+			}
 		}
 		h.Silent = now.Sub(h.Heard.At) > silentAfter
 		if !slices.ContainsFunc(fact.Rules, func(r fact.Rule) bool { return host.Rules[r] == answer.Armed }) {

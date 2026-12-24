@@ -134,7 +134,7 @@ func (n *Node) noteStatus(ctx context.Context) error {
 	for name, host := range n.Book().Hosts {
 		heard := view.Heard{Linked: links[name].Up || host.Node == n.id, Error: links[name].Error}
 		if posted, ok := n.board.Latest(host.Sensor); ok {
-			heard.At, heard.Stopping = posted.Arrived, posted.Statement.Stopping
+			heard.At, heard.Stopping, heard.Resting = posted.Arrived, posted.Statement.Stopping, posted.Statement.Resting
 			if heard.Linked {
 				heard.Off = posted.Arrived.Sub(posted.Statement.At)
 			}

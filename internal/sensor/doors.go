@@ -47,6 +47,10 @@ const (
 	packagesWait = 15 * time.Minute
 	// eventLag is how long the kernel's word on a change may take to arrive.
 	eventLag = 3 * time.Second
+	// lookAgainAfter is when a door is looked at once more. The kernel reports
+	// the same change by the same author once in ten seconds, so what follows
+	// in that time is not reported.
+	lookAgainAfter = 11 * time.Second
 )
 
 // onDoor notes that somebody went for a door. A refusal is news at once.
@@ -94,15 +98,17 @@ func (s *Sensor) isDoor(name string) bool {
 
 func (s *Sensor) touch(name string, f fact.Fact) {
 	now := s.Now()
-	t := s.touched[name]
-	if t == nil {
-		t = &touch{first: now}
-		s.touched[name] = t
-	}
-	t.last = now
-	// When several people had their hands on it, the least trusted counts.
-	if t.author.Kind == "" || rank(f.Author.Kind) >= rank(t.author.Kind) {
-		t.author, t.steps, t.outcome, t.rule = f.Author, f.Steps, f.Outcome, f.Rule
+	for _, doors := range []map[string]*touch{s.touched, s.again} {
+		t := doors[name]
+		if t == nil {
+			t = &touch{first: now}
+			doors[name] = t
+		}
+		t.last = now
+		// When several people had their hands on it, the least trusted counts.
+		if t.author.Kind == "" || rank(f.Author.Kind) >= rank(t.author.Kind) {
+			t.author, t.steps, t.outcome, t.rule = f.Author, f.Steps, f.Outcome, f.Rule
+		}
 	}
 }
 
@@ -153,7 +159,7 @@ func (s *Sensor) settleDoors(ctx context.Context) {
 			s.touched[name] = &touch{author: unseen.author, outcome: unseen.outcome, first: noticed, last: noticed}
 		}
 	}
-	if len(s.touched) == 0 {
+	if len(s.touched) == 0 && len(s.again) == 0 {
 		return
 	}
 	busy := s.Host.PackagesBusy()
@@ -169,14 +175,61 @@ func (s *Sensor) settleDoors(ctx context.Context) {
 			delete(s.touched, name)
 		}
 	}
-	if len(ready) == 0 {
-		return
+	s.tellAttempts(ready, s.lookAt(ctx, ready))
+	// Whoever changed it since is one of those who were reported: anybody
+	// else would have been reported as well.
+	late := map[string]*touch{}
+	for name, t := range s.again {
+		if s.touched[name] == nil && !busy && now.Sub(t.last) >= lookAgainAfter {
+			late[name] = t
+			delete(s.again, name)
+		}
 	}
-	s.try("look at changed doors", s.lookAt(ctx, ready))
+	s.lookAt(ctx, late)
 }
 
-// lookAt finds out what changed at the given paths and tells it.
-func (s *Sensor) lookAt(ctx context.Context, ready map[string]*touch) error {
+// settleNow looks at every door that is still to be looked at, before the
+// sensor forgets who was there.
+func (s *Sensor) settleNow(ctx context.Context) {
+	s.tellAttempts(s.touched, s.lookAt(ctx, s.touched))
+	s.lookAt(ctx, s.again)
+	clear(s.touched)
+	clear(s.again)
+}
+
+// lookAt finds out what changed at the given paths, tells it, and returns
+// which of them are not as they were.
+func (s *Sensor) lookAt(ctx context.Context, ready map[string]*touch) map[string]bool {
+	changed := map[string]bool{}
+	if len(ready) == 0 {
+		return changed
+	}
+	changes, err := s.compare(ready)
+	if err == nil {
+		err = s.tell(ctx, changes, func(name string) *touch {
+			if t := ready[name]; t != nil {
+				return t
+			}
+			return unseen
+		})
+	}
+	if err != nil {
+		s.try("look at changed doors", err)
+		// Nobody knows, so none of them is said to be as it was.
+		for name := range ready {
+			changed[name] = true
+		}
+		return changed
+	}
+	for _, c := range changes {
+		changed[c.Path] = true
+	}
+	return changed
+}
+
+// compare finds out how the given paths differ from what is known. It adds
+// what lies in a new or removed folder to ready.
+func (s *Sensor) compare(ready map[string]*touch) ([]scan.Change, error) {
 	fresh := scan.Snapshot{}
 	old := scan.Snapshot{}
 	for name := range ready {
@@ -186,7 +239,7 @@ func (s *Sensor) lookAt(ctx context.Context, ready map[string]*touch) error {
 		}
 		file, err := s.Host.Look(name, d, s.state.Files, s.store)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if was, known := s.state.Files[name]; known {
 			old[name] = was
@@ -197,7 +250,7 @@ func (s *Sensor) lookAt(ctx context.Context, ready map[string]*touch) error {
 			if _, known := s.state.Files[name]; !known && file.IsFolder() && d.Tree {
 				inside, err := s.Host.Take([]scan.Door{{Path: name, Class: d.Class, Tree: true, Bulk: d.Bulk}}, s.state.Files, s.store)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				for below, file := range inside {
 					if _, known := s.state.Files[below]; !known {
@@ -220,14 +273,7 @@ func (s *Sensor) lookAt(ctx context.Context, ready map[string]*touch) error {
 			}
 		}
 	}
-	changes := scan.Compare(old, fresh)
-	s.tellAttempts(ready, changes)
-	return s.tell(ctx, changes, func(name string) *touch {
-		if t := ready[name]; t != nil {
-			return t
-		}
-		return unseen
-	})
+	return scan.Compare(old, fresh), nil
 }
 
 // unseen stands for a change nobody was seen making.
@@ -235,12 +281,12 @@ var unseen = &touch{author: fact.Author{Kind: fact.Unknown}, outcome: fact.Seen}
 
 // tellAttempts tells of doors that someone without the right to went for, and
 // that are nevertheless as they were. They may have been changed and put back.
-func (s *Sensor) tellAttempts(ready map[string]*touch, changes []scan.Change) {
+func (s *Sensor) tellAttempts(ready map[string]*touch, changed map[string]bool) {
 	for name, t := range ready {
 		if t.author.Kind != fact.Stranger && t.author.Kind != fact.Service && t.author.Kind != fact.Robot {
 			continue
 		}
-		if slices.ContainsFunc(changes, func(c scan.Change) bool { return c.Path == name }) {
+		if changed[name] {
 			continue
 		}
 		d, ok := scan.DoorFor(s.doors, name)
@@ -563,7 +609,7 @@ func (s *Sensor) scanDoors(ctx context.Context) error {
 		return err
 	}
 	for _, change := range scan.Compare(s.state.Files, now) {
-		if s.touched[change.Path] == nil && s.suspects[change.Path].IsZero() {
+		if s.touched[change.Path] == nil && s.again[change.Path] == nil && s.suspects[change.Path].IsZero() {
 			s.suspects[change.Path] = s.Now()
 		}
 	}

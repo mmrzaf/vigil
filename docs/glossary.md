@@ -36,6 +36,8 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Armed**: a rule refuses.
 
+**Resting**: a rule is armed and refuses nothing for now, because the sensor does not have what the rule goes by. *Avoid:* disabled, degraded.
+
 **Fact**: one thing that happened on a host, or was refused, with its author. *Avoid:* event, log line, observation.
 
 **Journal**: an append-only, signed and hash-chained list of entries by one writer. *Avoid:* log, audit trail.

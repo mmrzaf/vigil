@@ -19,6 +19,8 @@ type Host struct {
 	Since  time.Time
 	// Rules holds the mode of every rule.
 	Rules map[fact.Rule]Mode
+	// Set is when the owner last said so.
+	Set map[fact.Rule]time.Time
 	// Allowed holds the habits the owner accepted, by service.
 	Allowed map[string][]string
 	// Recovery is the digest of the recovery code.
@@ -84,7 +86,7 @@ func (b *Book) Apply(at time.Time, a Answer) {
 		}
 		b.Hosts[a.Host] = &Host{
 			Name: a.Host, Sensor: a.Sensor, Node: a.Node, Since: at,
-			Rules: rules, Allowed: map[string][]string{}, Vouched: map[string]string{},
+			Rules: rules, Set: map[fact.Rule]time.Time{}, Allowed: map[string][]string{}, Vouched: map[string]string{},
 		}
 	case RemoveHost:
 		delete(b.Hosts, a.Host)
@@ -110,7 +112,7 @@ func (b *Book) Apply(at time.Time, a Answer) {
 		}
 		for _, rule := range fact.Rules {
 			if a.Rule == "" || a.Rule == rule {
-				host.Rules[rule] = a.Mode
+				host.Rules[rule], host.Set[rule] = a.Mode, at
 			}
 		}
 	case AllowHabit:

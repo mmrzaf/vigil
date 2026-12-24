@@ -1234,6 +1234,10 @@ func TestALinkIsNeverHeldBackByHabits(t *testing.T) {
 		if strings.Contains(f.Text, "dash") && f.Outcome != fact.Seen {
 			t.Errorf("the owner is asked about the link: %+v", f)
 		}
+		// Its kind says that it is a robot already.
+		if strings.HasPrefix(f.Author.Name, "robot") {
+			t.Errorf("a robot is called %q", f.Author.Name)
+		}
 	}
 }
 
@@ -1314,4 +1318,53 @@ func TestAnArmedHostHasNoFirstDay(t *testing.T) {
 	if w.kernel.services[w.service("panel").Origin].Reach != 0 {
 		t.Error("a service got Docker by trying twice")
 	}
+}
+
+// The kernel reports the same change by the same author once in ten seconds.
+// What comes after the report is still the author's.
+func TestWhatFollowsAReportIsNotLost(t *testing.T) {
+	const name = "/etc/sudoers.d/deploy"
+	edit := func(w *world) {
+		w.write("/etc/sudoers.d/other", "")
+		w.write(name, "# 0\n")
+		w.start()
+		w.enrol()
+		known, _ := publicKey("laptop")
+		w.must(w.login(620, "deploy", "198.51.100.9", known))
+		w.write(name, "# 1\n")
+		w.saw(door(w.kernel.authors[620], kernel.DoorOpened, 4, kernel.OutcomeSeen, "/etc/sudoers.d", "deploy"))
+		w.pass(2 * time.Second)
+		if n := len(w.of(fact.DoorChanged)); n != 1 {
+			t.Fatalf("%d changes after the first", n)
+		}
+		w.write(name, "# 2, and the kernel is silent\n")
+	}
+	both := func(w *world) {
+		t.Helper()
+		changes := w.of(fact.DoorChanged)
+		if len(changes) != 2 {
+			t.Fatalf("%d changes were told", len(changes))
+		}
+		for _, f := range changes {
+			if f.Author.Kind != fact.Owner {
+				t.Errorf("changed by %+v", f.Author)
+			}
+		}
+	}
+	t.Run("the sensor goes on", func(t *testing.T) {
+		w := newWorld(t)
+		edit(w)
+		// Looking at everything in between does not make it somebody else's.
+		w.must(w.sensor.scanDoors(t.Context()))
+		w.pass(30 * time.Second)
+		both(w)
+	})
+	t.Run("the host stops", func(t *testing.T) {
+		w := newWorld(t)
+		edit(w)
+		w.stop()
+		w.start()
+		w.pass(30 * time.Second)
+		both(w)
+	})
 }

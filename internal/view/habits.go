@@ -78,7 +78,7 @@ func (v *View) Habits(ctx context.Context, host string) ([]HabitItem, error) {
 			return true
 		}
 		service := f.Author.Name
-		if f.Author.Kind == fact.Robot && !strings.HasPrefix(service, "robot ") {
+		if f.Author.Kind == fact.Robot {
 			service = "robot " + service
 		}
 		state := habit.Learned

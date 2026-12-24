@@ -46,13 +46,15 @@ const (
 	JournalDamaged Kind = "journal.damaged"
 	HabitLearned   Kind = "habit.learned"
 	RuleSet        Kind = "rule.set"
-	AnswerApplied  Kind = "answer.applied"
-	AnswerRefused  Kind = "answer.refused"
-	StoryFrozen    Kind = "story.frozen"
-	StoryThawed    Kind = "story.thawed"
-	StoryUndone    Kind = "story.undone"
-	HostSurveyed   Kind = "host.surveyed"
-	HostProved     Kind = "host.proved"
+	// RulesRest says that armed rules refuse nothing for now.
+	RulesRest     Kind = "rules.rest"
+	AnswerApplied Kind = "answer.applied"
+	AnswerRefused Kind = "answer.refused"
+	StoryFrozen   Kind = "story.frozen"
+	StoryThawed   Kind = "story.thawed"
+	StoryUndone   Kind = "story.undone"
+	HostSurveyed  Kind = "host.surveyed"
+	HostProved    Kind = "host.proved"
 )
 
 // Outcome says whether the thing happened.

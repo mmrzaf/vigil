@@ -147,7 +147,7 @@ func checkLogins(ctx context.Context) []check {
 	case err != nil:
 		checks = append(checks, bad("logins", again, "%s", err))
 	case !strings.Contains(string(content), pamLine):
-		checks = append(checks, bad("logins", again, "%s has lost Vigil's line, so every login counts as a stranger's", pamFile))
+		checks = append(checks, bad("logins", again, "%s has lost Vigil's line, so nobody can tell who logs in, and strangers are not refused", pamFile))
 	default:
 		checks = append(checks, good("logins", "are labelled before their first command"))
 	}

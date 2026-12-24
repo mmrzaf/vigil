@@ -83,6 +83,8 @@ func phrase(f fact.Fact) (done, attempt string) {
 		return "Learned that this is normal: " + show(f.Text), "learn"
 	case fact.RuleSet:
 		return "Changed a rule: " + show(f.Text), "change a rule"
+	case fact.RulesRest:
+		return "Some rules refuse nothing for now" + reason(f.Text), "let the rules go"
 	case fact.AnswerApplied:
 		return "Applied your answer: " + show(f.Text), "apply an answer"
 	case fact.AnswerRefused:

@@ -63,6 +63,7 @@ func Of(f fact.Fact) Judgement {
 var Table = []Line{
 	// About Vigil itself.
 	{"journal-damaged", Page, "The record on this host was damaged or changed.", kind(fact.JournalDamaged)},
+	{"rules-rest", Page, "Armed rules let everything through until you act.", kind(fact.RulesRest)},
 	{"answer-refused", Page, "Something pretended to speak for the owner.", kind(fact.AnswerRefused)},
 	{"vigil-attacked", Page, "Someone interfered with Vigil itself.", func(f fact.Fact) bool {
 		return !trusted(f) && (f.Rule == fact.RuleSelf || (f.Door != nil && f.Door.Class == fact.Self))

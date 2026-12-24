@@ -330,7 +330,7 @@ func TestEveryFactCanBeSaid(t *testing.T) {
 		fact.DoorChanged, fact.ProgramStarted, fact.SocketReached, fact.WentOut, fact.PowerUsed, fact.ProcessTouched,
 		fact.FileWritten, fact.FileRead, fact.PortOpened, fact.NamespaceMade, fact.PortClosed, fact.ContainerStarted,
 		fact.ContainerRemoved, fact.PackagesChanged, fact.LoginStarted, fact.LoginEnded, fact.LoginsFailed,
-		fact.SensorStarted, fact.SensorStopping, fact.SensorBlind, fact.JournalDamaged, fact.HabitLearned, fact.RuleSet,
+		fact.SensorStarted, fact.SensorStopping, fact.SensorBlind, fact.JournalDamaged, fact.HabitLearned, fact.RuleSet, fact.RulesRest,
 		fact.AnswerApplied, fact.AnswerRefused, fact.StoryFrozen, fact.StoryThawed, fact.StoryUndone, fact.HostSurveyed, fact.HostProved,
 	} {
 		for _, outcome := range []fact.Outcome{fact.Seen, fact.WouldRefuse, fact.Refused} {

@@ -116,6 +116,7 @@ func (s *Sensor) Answers(ctx context.Context, entries []journal.Signed) (journal
 	}
 	if len(taken) > 0 {
 		s.judgeAgain()
+		s.try("see which rules rest", s.reviewRules())
 	}
 	return s.ownerHead, refused
 }

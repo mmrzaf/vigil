@@ -36,7 +36,7 @@ type running struct {
 // they are asked to do is judged by who may ask.
 var machinery = []string{
 	"systemd-*", "init", "dbus", "dbus-broker", "polkit", "docker", "containerd", "docker.socket",
-	"apt-daily", "apt-daily-upgrade", "unattended-upgrades", "packagekit", "dpkg-db-backup", "man-db",
+	"apt-daily", "apt-daily-upgrade", "apt-listchanges", "unattended-upgrades", "packagekit", "dpkg-db-backup", "man-db",
 	"networking", "NetworkManager", "ifup@*", "cloud-*", "grub-common", "e2scrub*", "fstrim", "logrotate",
 	"kmod-static-nodes", "modprobe@*", "ldconfig", "initrd-*", "user-runtime-dir@*", "serial-getty@*", "getty@*",
 	"console-getty", "emergency", "rescue", "vigil-sensor", "ufw", "nftables", "apparmor", "keyboard-setup", "console-setup",
@@ -188,7 +188,13 @@ func (s *Sensor) number(name string) uint32 {
 // pushService tells the kernel about a control group, if that changed.
 func (s *Sensor) pushService(id uint64) error {
 	r := s.running[id]
-	service := s.describe(r.name, r.flags, r.started)
+	flags := r.flags
+	if r.group.Kind == groups.Session && s.state.Unlabelled != "" {
+		// Without its label the owner's session looks like a service without
+		// any habits, and every rule would hold it.
+		flags |= kernel.ServiceTrusted
+	}
+	service := s.describe(r.name, flags, r.started)
 	if service == r.pushed {
 		return nil
 	}
@@ -550,7 +556,7 @@ func (s *Sensor) pushRules() error {
 			case answer.Off:
 				mode = kernel.ModeOff
 			case answer.Armed:
-				if s.Now().After(s.lifted) {
+				if s.Now().After(s.lifted) && !s.rests(rule) {
 					mode = kernel.ModeArmed
 				}
 			case answer.Rehearsing:
@@ -563,10 +569,10 @@ func (s *Sensor) pushRules() error {
 	return nil
 }
 
-// isArmed reports whether a rule refuses.
+// isArmed reports whether a rule is meant to refuse and has what it goes by.
 func (s *Sensor) isArmed(rule fact.Rule) bool {
 	host := s.book.Hosts[s.Name]
-	return host != nil && host.Rules[rule] == answer.Armed
+	return host != nil && host.Rules[rule] == answer.Armed && !s.rests(rule)
 }
 
 // sockets are the local sockets worth knowing, by path.

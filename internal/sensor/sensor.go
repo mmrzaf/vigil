@@ -112,7 +112,9 @@ type Sensor struct {
 	settings map[string][]string
 	byInode  map[scanInode]string
 
-	touched  map[string]*touch
+	touched map[string]*touch
+	// again has the doors that are looked at a second time.
+	again    map[string]*touch
 	suspects map[string]time.Time
 	listens  map[uint16]listen
 	recent   map[string]*repeat
@@ -153,6 +155,10 @@ type state struct {
 	Runs map[string][]string `json:"runs"`
 	// Alive is when the sensor last saved this.
 	Alive time.Time `json:"alive"`
+	// Unlabelled is why logins cannot be labelled now, or empty.
+	Unlabelled string `json:"unlabelled,omitempty"`
+	// Resting has the armed rules that refuse nothing for now.
+	Resting []fact.Rule `json:"resting,omitempty"`
 	// Answered is the last of the owner's answers that was acted on.
 	Answered uint64 `json:"answered"`
 }
@@ -179,7 +185,7 @@ func New(cfg Config) (*Sensor, error) {
 	}
 	s := &Sensor{
 		Config: cfg, state: before, journal: writer, store: kept, book: answer.NewBook(), requests: make(chan func(), 64),
-		running: map[uint64]*running{}, touched: map[string]*touch{}, suspects: map[string]time.Time{},
+		running: map[uint64]*running{}, touched: map[string]*touch{}, again: map[string]*touch{}, suspects: map[string]time.Time{},
 		listens: map[uint16]listen{}, recent: map[string]*repeat{}, skipped: map[uint64]uint64{}, due: map[string]time.Time{},
 		missed: map[string]fact.Author{},
 	}
@@ -245,7 +251,8 @@ func (s *Sensor) Start(ctx context.Context) error {
 	if err := s.refreshGroups(ctx); err != nil {
 		return err
 	}
-	if err := s.restoreLogins(ctx, s.first); err != nil {
+	// Whoever installs Vigil is logged in, and the owner has said nothing yet.
+	if err := s.restoreLogins(ctx, s.first && s.book.Hosts[s.Name] == nil); err != nil {
 		return err
 	}
 	if err := s.Kernel.LabelRunning(); err != nil {
@@ -269,7 +276,7 @@ func (s *Sensor) Start(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.pushRules(); err != nil {
+	if err := errors.Join(s.checkHelper(), s.pushRules()); err != nil {
 		return err
 	}
 	return s.Kernel.Beat()
@@ -337,6 +344,7 @@ func (s *Sensor) stop() error {
 	// Logins cannot be labelled from here on. Whoever stopped the sensor had
 	// the right to, and must not be kept out by what it leaves behind.
 	s.try("let the rules go", s.Kernel.LetGo())
+	s.settleNow(context.Background())
 	s.flushRepeats(true)
 	s.record(fact.Fact{Kind: fact.SensorStopping, Author: vigil, Outcome: fact.Seen})
 	s.flush()
@@ -366,6 +374,9 @@ func (s *Sensor) Tick(ctx context.Context) {
 	}
 	if s.every("groups", 2*time.Second) {
 		s.try("look at the control groups", s.refreshGroups(ctx))
+	}
+	if s.every("helper", 2*time.Second) {
+		s.try("see whether logins are labelled", s.checkHelper())
 	}
 	if s.every("sockets", 10*time.Minute) {
 		s.try("find the local sockets", s.pushSockets())
@@ -466,7 +477,11 @@ const StatementFile = "statement.json"
 
 // signEnd signs where the journal ends.
 func (s *Sensor) signEnd(stopping bool) error {
-	signed, err := journal.State(s.Key, journal.Statement{Head: s.journal.Head(), At: s.Now().UTC(), Stopping: stopping})
+	statement := journal.Statement{Head: s.journal.Head(), At: s.Now().UTC(), Stopping: stopping}
+	for _, rule := range s.state.Resting {
+		statement.Resting = append(statement.Resting, string(rule))
+	}
+	signed, err := journal.State(s.Key, statement)
 	if err != nil {
 		return err
 	}

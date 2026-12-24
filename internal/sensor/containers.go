@@ -203,12 +203,12 @@ func (s *Sensor) portOutcome(f fact.Fact) fact.Outcome {
 	if !ok {
 		return fact.Seen
 	}
-	name := s.habitName(f.Author)
+	author, name := f.Author, s.habitName(f.Author)
 	f.Author.Name = name
 	news := s.state.Ledger.Observe(f, s.Now(), !s.isArmed(ruleOf(h.Kind)))
 	s.dirty = true
 	if news != habit.Nothing {
-		s.recordHabit(f.Author, h, news)
+		s.recordHabit(author, h, news)
 	}
 	if news == habit.NowWaiting || !s.state.Ledger.Services[name].Has(h) {
 		return fact.WouldRefuse

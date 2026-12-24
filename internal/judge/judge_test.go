@@ -121,6 +121,7 @@ func TestTheTable(t *testing.T) {
 
 		// Vigil.
 		"the journal was damaged":  {fact.Fact{Kind: fact.JournalDamaged, Author: author(fact.System)}, Page, "journal-damaged"},
+		"rules let go":             {fact.Fact{Kind: fact.RulesRest, Author: author(fact.System)}, Page, "rules-rest"},
 		"a forged answer":          {fact.Fact{Kind: fact.AnswerRefused, Author: author(fact.Unknown)}, Page, "answer-refused"},
 		"Vigil was stopped":        {fact.Fact{Kind: fact.SensorStopping, Author: author(fact.System)}, Notice, "vigil-stopped"},
 		"the owner upgrades Vigil": {door(fact.Owner, fact.Self, fact.Seen), Quiet, "ordinary"},

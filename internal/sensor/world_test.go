@@ -46,6 +46,9 @@ type world struct {
 
 const passwd = "root:x:0:0:root:/root:/bin/bash\ndeploy:x:1000:1000::/home/deploy:/bin/bash\n"
 
+// helperLine is what setup adds for the login helper.
+const helperLine = "session    optional     pam_exec.so quiet type=open_session /usr/bin/vigil session\n"
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{
@@ -61,6 +64,9 @@ func newWorld(t *testing.T) *world {
 	}
 	w.answers = answers
 	w.write("/etc/passwd", passwd)
+	w.write("/etc/pam.d/sshd", helperLine)
+	w.write("/usr/bin/vigil", "")
+	w.must(os.Chmod(filepath.Join(w.root, "/usr/bin/vigil"), 0o755))
 	w.write("/root/.ssh/authorized_keys", "")
 	w.write("/etc/systemd/system/shop.service", "[Service]\nExecStart=/usr/bin/shop\n")
 	w.write("/var/lib/dpkg/status", "Package: nginx\nStatus: install ok installed\nVersion: 1\nArchitecture: amd64\n\n")

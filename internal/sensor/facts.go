@@ -99,7 +99,7 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 	if !ok {
 		return habit.Nothing
 	}
-	name := s.habitName(f.Author)
+	author, name := f.Author, s.habitName(f.Author)
 	f.Author.Name = name
 	l := s.state.Logins[k.Author.Origin]
 	news := s.state.Ledger.Observe(f, s.Now(), !s.isArmed(ruleOf(h.Kind)) || (l != nil && l.isLink()))
@@ -118,7 +118,7 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 		return news
 	}
 	s.dirty = true
-	s.recordHabit(f.Author, h, news)
+	s.recordHabit(author, h, news)
 	if news != habit.NowLearned {
 		return news
 	}

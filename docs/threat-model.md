@@ -46,6 +46,7 @@ The weakness of any label is a trusted process that does what a restricted one a
 | --- | --- |
 | Killing or pausing the sensor | Refused for services and strangers. Someone trusted can do it: rules lift after 60 seconds at most, and another node pages |
 | Removing its programs from the kernel | Refused for services and strangers. The sensor puts them back and pages |
+| Taking away the login helper or the sensor's memory | Refused for services and strangers. Someone trusted can do it: the rules that need it rest, and that is a page |
 | Coming in while the sensor is off | The login and what it did are found when it is back, by the SSH server's log and by the kernel's buffer |
 | Holding the journal back | The sensor signs how far its journal goes. A journal that stops short of that is a page |
 | Rewriting history | Signed chain, copied off the host within about a second. A rewrite is a page |

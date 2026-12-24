@@ -172,6 +172,9 @@ type Statement struct {
 	At   time.Time `json:"at"`
 	// Stopping is set by a writer that is shutting down on purpose.
 	Stopping bool `json:"stopping,omitempty"`
+	// Resting names the rules that refuse nothing although the owner armed
+	// them.
+	Resting []string `json:"resting,omitempty"`
 }
 
 // State signs a statement.

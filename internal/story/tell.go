@@ -149,6 +149,8 @@ func (s *Story) workTitle() string {
 			return "Vigil could not see everything"
 		case fact.JournalDamaged:
 			return "The record was damaged"
+		case fact.RulesRest:
+			return "Some rules refuse nothing for now"
 		case fact.AnswerRefused:
 			return "Someone tried to answer for you"
 		case fact.ContainerStarted:

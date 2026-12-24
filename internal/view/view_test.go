@@ -286,6 +286,13 @@ func TestStatusCountsWhatWaits(t *testing.T) {
 	if h := status.Hosts[0]; h.Undecided != 0 || h.Rules["doors"] != "armed" {
 		t.Errorf("an armed host is %+v", h)
 	}
+	// Armed is not said of a rule that lets everything through.
+	d.must(d.store.SetNote(context.Background(), StatusNote, NodeStatus{At: monday, Hosts: map[string]Heard{"web-1": {At: monday, Linked: true, Resting: []string{"stranger"}}}}))
+	status, err = d.view().Status(context.Background(), monday)
+	d.must(err)
+	if h := status.Hosts[0]; h.Rules["doors"] != "armed" || h.Rules["stranger"] != Resting {
+		t.Errorf("a host with a rule that rests is %+v", h)
+	}
 }
 
 func TestShellWord(t *testing.T) {
