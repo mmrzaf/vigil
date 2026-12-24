@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -106,7 +105,7 @@ func runSetup(ctx context.Context, args []string, s streams) error {
 	if err := addLink(*link); err != nil {
 		return err
 	}
-	if err := changeSSH(ctx, host, say); err != nil {
+	if err := changeSSH(ctx, say); err != nil {
 		return err
 	}
 	if err := changePAM(say); err != nil {
@@ -309,11 +308,8 @@ func backUp(name string) error {
 
 // changeSSH lets links in. The server is only told to read its files again
 // after it has checked them.
-func changeSSH(ctx context.Context, host scan.Host, say func(string, ...any)) error {
+func changeSSH(ctx context.Context, say func(string, ...any)) error {
 	content := packaging.SSHServer
-	if allowed := host.LoginSettings(ctx)["allowusers"]; len(allowed) > 0 && !slices.Contains(allowed, "vigil") {
-		content = "# This host only lets listed accounts in.\nAllowUsers vigil\n\n" + content
-	}
 	if current, err := os.ReadFile(sshdDropIn); err == nil && string(current) == content {
 		return nil
 	}
