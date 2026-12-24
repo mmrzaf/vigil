@@ -64,17 +64,16 @@ var staying = []fact.DoorClass{fact.Keys, fact.Accounts, fact.Sudo, fact.LoginRu
 
 func (s *Story) serviceTitle() string {
 	name := show(s.Author.Name)
-	held := s.Held()
-	pick := func(stopped, happened string) string {
-		if held {
-			return stopped
-		}
-		return happened
-	}
 	for _, code := range []string{"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "service-gave-control",
 		"foreign-program", "program-on-network", "new-port-of-service", "first-shell", "new-behavior-refused"} {
 		if !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == code }) {
 			continue
+		}
+		pick := func(stopped, happened string) string {
+			if s.stopped(code) {
+				return stopped
+			}
+			return happened
 		}
 		switch code {
 		case "shell-on-network":
@@ -100,6 +99,14 @@ func (s *Story) serviceTitle() string {
 		}
 	}
 	return name + " did something new"
+}
+
+// stopped reports whether all that gave a reason was refused. Something else
+// in the same story may have got through, and is no part of this.
+func (s *Story) stopped(code string) bool {
+	return !slices.ContainsFunc(s.Moments, func(m Moment) bool {
+		return m.Fact.Outcome != fact.Refused && judge.Of(m.Fact).Code == code
+	})
 }
 
 // firstRefused says what a service was kept from.

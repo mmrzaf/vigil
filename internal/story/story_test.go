@@ -366,3 +366,18 @@ func TestForgettingOldStories(t *testing.T) {
 		t.Error("the old story is still there")
 	}
 }
+
+// A shell that got through does not make a change that was refused happen.
+func TestATitleSaysWhatHappenedToWhatItNames(t *testing.T) {
+	shell := fact.Fact{Kind: fact.ProgramStarted, Author: shop, Outcome: fact.Seen, Rule: fact.RuleProgram,
+		Program: &fact.Program{Path: "/usr/bin/dash", Reasons: []fact.Reason{fact.NewProgram}}}
+	job := fact.Fact{Kind: fact.DoorChanged, Author: shop, Outcome: fact.Refused, Rule: fact.RuleDoors,
+		Door: &fact.Door{Class: fact.Jobs, Change: fact.Added, Path: "/etc/cron.d/x"}}
+	if got := newTeller().tell(shell, job).Title(); got != "shop was kept from changing the host" {
+		t.Errorf("refused: %q", got)
+	}
+	job.Outcome = fact.WouldRefuse
+	if got := newTeller().tell(shell, job).Title(); got != "shop changed the host" {
+		t.Errorf("not refused: %q", got)
+	}
+}
