@@ -231,10 +231,26 @@ func (s *Story) Mark() string {
 	return "·"
 }
 
-// Message is the story as it is sent.
-func (s *Story) Message(zone *time.Location) string {
+// Weight counts what matters in the story. Words about it are out of date once
+// there is more.
+func (s *Story) Weight() int {
+	weight := 0
+	for _, m := range s.Moments {
+		if m.Verdict > judge.Quiet {
+			weight++
+		}
+	}
+	return weight
+}
+
+// Message is the story as it is sent. words, if there are any, tell it in a
+// few sentences; the facts always follow.
+func (s *Story) Message(zone *time.Location, words string) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s %s · %s\n", s.Mark(), s.Host, s.Title())
+	if words != "" {
+		text.WriteString(words + "\n\n")
+	}
 	for _, line := range s.Lines() {
 		text.WriteString(line)
 		text.WriteByte('\n')

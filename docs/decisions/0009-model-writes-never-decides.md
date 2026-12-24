@@ -9,7 +9,7 @@ A model is good at turning facts into a readable paragraph. It can also be wrong
 
 ## Decision
 
-A model may phrase a story, write the digest's introduction and answer `vigil ask`. It gets facts with names and addresses replaced, has no tools, and must reply in a fixed form that cites the facts it used. Code checks the citations. Messages go out before the model is asked. One client speaks the OpenAI-compatible protocol, and the endpoint is off until configured.
+A model may put a story into words and answer `vigil ask`. It gets facts with names and addresses replaced, has no tools, and must reply in a fixed form that cites the facts it used. Code checks the citations, and that every path and number in the reply is among the facts. A reply that fails is not shown. Code chooses the facts for a question. Messages go out before the model is asked, and the facts always stand below its words. One client speaks the OpenAI-compatible protocol, and the endpoint is off until configured.
 
 ## Consequences
 

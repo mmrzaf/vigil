@@ -1,7 +1,9 @@
 package view
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mmrzaf/vigil/internal/fact"
 	"github.com/mmrzaf/vigil/internal/habit"
@@ -43,4 +45,28 @@ func ExplainDoubt(f fact.Finding) string {
 		about = strings.TrimPrefix(about+", runs in "+f.Service, ", ")
 	}
 	return about
+}
+
+// Ago says how long something is past.
+func Ago(t, now time.Time) string {
+	d := now.Sub(t)
+	switch {
+	case t.IsZero():
+		return "never"
+	case d < 90*time.Second:
+		return "just now"
+	case d < 90*time.Minute:
+		return fmt.Sprintf("%d minutes ago", int(d.Minutes()+0.5))
+	case d < 36*time.Hour:
+		return fmt.Sprintf("%d hours ago", int(d.Hours()+0.5))
+	}
+	return fmt.Sprintf("%d days ago", int(d.Hours()/24+0.5))
+}
+
+// ShellWord quotes text so that a shell takes it as one word.
+func ShellWord(text string) string {
+	if !strings.ContainsAny(text, " '\"\\$`!*?[](){}<>|&;#~") {
+		return text
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }

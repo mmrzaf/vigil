@@ -53,6 +53,7 @@ type Kernel interface {
 	Beat() error
 	LetGo() error
 	Keep() (removed bool, err error)
+	ReportAgain(origin uint64) error
 	Dropped() (uint64, error)
 	Skipped() (map[uint64]uint64, error)
 	Askers() ([]kernel.Asker, error)

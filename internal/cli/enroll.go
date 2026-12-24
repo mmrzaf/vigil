@@ -26,6 +26,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/sensor"
 	"github.com/mmrzaf/vigil/internal/sensor/scan"
 	"github.com/mmrzaf/vigil/internal/trust"
+	"github.com/mmrzaf/vigil/internal/view"
 )
 
 // linkKeyFile is the key the laptop's node dials hosts with.
@@ -347,7 +348,7 @@ func printWelcome(out io.Writer, name string, report Report, code string) {
 			if label == "" {
 				label = key.Account
 			}
-			fmt.Fprintf(out, "  %s: %s\n      vigil key approve %s %s%s\n", key.Account, fact.Plain(label), key.Fingerprint, shellWord(fact.Plain(label)), kind)
+			fmt.Fprintf(out, "  %s: %s\n      vigil key approve %s %s%s\n", key.Account, fact.Plain(label), key.Fingerprint, view.ShellWord(fact.Plain(label)), kind)
 		}
 	}
 	fmt.Fprintf(out, `

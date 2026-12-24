@@ -28,6 +28,7 @@ func TestTypesHaveTheLayoutOfTheKernelPrograms(t *testing.T) {
 		"fact":        rawFact{},
 		"asker":       rawAsker{},
 		"budget":      budget{},
+		"repeat_key":  repeatKey{},
 		"relabelling": relabelling{},
 	} {
 		var layout *btf.Struct

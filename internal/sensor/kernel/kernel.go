@@ -547,6 +547,32 @@ func (k *Kernel) Next() (Fact, error) {
 	return decodeFact(record.RawSample)
 }
 
+// ReportAgain has the kernel report what an author does even if it was
+// reported a moment ago.
+func (k *Kernel) ReportAgain(origin uint64) error {
+	var (
+		key   repeatKey
+		at    uint64
+		stale []repeatKey
+	)
+	repeats := k.collection.Maps["repeats"]
+	entries := repeats.Iterate()
+	for entries.Next(&key, &at) {
+		if key.Origin == origin {
+			stale = append(stale, key)
+		}
+	}
+	if err := entries.Err(); err != nil && !errors.Is(err, ebpf.ErrIterationAborted) {
+		return fmt.Errorf("list what was reported: %w", err)
+	}
+	for _, key := range stale {
+		if err := repeats.Delete(key); err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+			return fmt.Errorf("forget what was reported: %w", err)
+		}
+	}
+	return nil
+}
+
 // Dropped returns how many facts did not fit in the buffer since loading.
 func (k *Kernel) Dropped() (uint64, error) {
 	var count uint64

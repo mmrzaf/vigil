@@ -25,7 +25,7 @@ func printStatus(out io.Writer, status view.Status, zone *time.Location) {
 	rows := make([][]string, 0, len(status.Hosts))
 	var waiting []*story.Story
 	for _, h := range status.Hosts {
-		mark, heard := "●", "heard "+ago(h.Heard.At, status.At)
+		mark, heard := "●", "heard "+view.Ago(h.Heard.At, status.At)
 		if h.Silent {
 			mark, heard = "○", "silent, last "+heard
 		}
@@ -43,7 +43,7 @@ func printStatus(out io.Writer, status view.Status, zone *time.Location) {
 	}
 	fmt.Fprint(out, table(rows))
 	if status.At.Sub(status.NodeAt) > time.Minute {
-		fmt.Fprintf(out, "\nThis machine's node last ran %s, so this may be old. Start it: systemctl --user start vigil-node\n", ago(status.NodeAt, status.At))
+		fmt.Fprintf(out, "\nThis machine's node last ran %s, so this may be old. Start it: systemctl --user start vigil-node\n", view.Ago(status.NodeAt, status.At))
 	}
 	if len(waiting) > 0 {
 		fmt.Fprintln(out, "\nWaiting for you")
@@ -92,13 +92,20 @@ func runShow(ctx context.Context, args []string, s streams) error {
 	if *asJSON {
 		return encode(s.out, one)
 	}
-	printStory(s.out, one, d.cfg.Zone)
+	inWords, err := d.view.Words(ctx, one)
+	if err != nil {
+		return err
+	}
+	printStory(s.out, one, inWords, d.cfg.Zone)
 	return nil
 }
 
-func printStory(out io.Writer, s *story.Story, zone *time.Location) {
+func printStory(out io.Writer, s *story.Story, words string, zone *time.Location) {
 	fmt.Fprintf(out, "%s %s · %s\n", s.Mark(), s.Host, s.Title())
 	fmt.Fprintf(out, "%s, by %s\n\n", s.Began.In(zone).Format("Monday 2 January")+", "+s.When(zone), story.Who(s.Author))
+	if words != "" {
+		fmt.Fprintf(out, "%s\n\n", words)
+	}
 	for _, m := range s.Moments {
 		fmt.Fprintf(out, "  %s  %s\n", m.At.In(zone).Format("15:04:05"), m.Line())
 		if chain := chainOf(m.Fact); chain != "" && m.Verdict > judge.Quiet {
@@ -332,7 +339,6 @@ func runDoors(ctx context.Context, args []string, s streams) error {
 	if *asJSON {
 		return encode(s.out, doors)
 	}
-	strong := slices.DeleteFunc(slices.Clone(doors.Containers), func(c view.DoorItem) bool { return c.Odd == "" })
 	for _, group := range []struct {
 		title string
 		items []view.DoorItem
@@ -342,7 +348,7 @@ func runDoors(ctx context.Context, args []string, s streams) error {
 		{"Accounts somebody can use", doors.Accounts, "none"},
 		{"Who may become somebody else", doors.Sudo, "nobody, through sudo"},
 		{"Open to the outside", doors.Ports, "nothing"},
-		{"Containers that can control the host", strong, "none"},
+		{"Containers that can control the host", doors.Containers, "none"},
 		{"Services that can control the host", doors.Strong, "none"},
 		{"Changed while nobody was watching", doors.Loose, ""},
 	} {

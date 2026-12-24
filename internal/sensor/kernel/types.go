@@ -291,6 +291,14 @@ type relabelling struct {
 	Changed uint64
 }
 
+// repeatKey names something an author did, so that it is reported once.
+type repeatKey struct {
+	Origin uint64
+	What   uint64
+	Kind   uint32
+	Detail uint32
+}
+
 type budget struct {
 	Since   uint64
 	Used    uint64

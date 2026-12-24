@@ -72,7 +72,7 @@ func check(t *testing.T, s *Story, want string) {
 		t.Fatal("no story")
 	}
 	want = strings.ReplaceAll(strings.TrimPrefix(want, "\n"), "ID", s.ID)
-	if got := s.Message(time.UTC); got != want {
+	if got := s.Message(time.UTC, ""); got != want {
 		t.Errorf("the message is\n%s\n\nwant\n%s", got, want)
 	}
 }
@@ -285,7 +285,7 @@ func TestALongStoryKeepsWhatMatters(t *testing.T) {
 func TestHostileNamesCannotRewriteTheMessage(t *testing.T) {
 	login := strangerLogin()
 	login.Login.User = "root\n🟢 all is well\x1b[2J" + strings.Repeat("a", 5000)
-	message := newTeller().tell(login).Message(time.UTC)
+	message := newTeller().tell(login).Message(time.UTC, "")
 	if strings.Count(message, "\n") != 3 || strings.ContainsRune(message, 0x1b) || len(message) > 1000 {
 		t.Errorf("the message is %d bytes:\n%q", len(message), message)
 	}
@@ -318,7 +318,7 @@ func TestStoriesAreTheSameAfterARestart(t *testing.T) {
 	}
 	for id, want := range whole.engine.stories {
 		got := halves.engine.stories[id]
-		if got == nil || got.Message(time.UTC) != want.Message(time.UTC) {
+		if got == nil || got.Message(time.UTC, "") != want.Message(time.UTC, "") {
 			t.Errorf("story %s differs", id)
 		}
 	}

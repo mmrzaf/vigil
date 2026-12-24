@@ -285,25 +285,18 @@ func (d *desk) beforeArming(ctx context.Context, out io.Writer, host string, wor
 	if len(undecided) > 0 {
 		fmt.Fprintln(out, "\nThis would be refused. If it is how things should be, allow it:")
 		for _, item := range undecided {
-			fmt.Fprintf(out, "  %s %s\n      vigil allow %s %s %s\n", fact.Plain(item.Service), view.Explain(item.Habit), host, shellWord(item.Service), shellWord(item.Habit.String()))
+			fmt.Fprintf(out, "  %s %s\n      vigil allow %s %s %s\n", fact.Plain(item.Service), view.Explain(item.Habit), host, view.ShellWord(item.Service), view.ShellWord(item.Habit.String()))
 		}
 	}
 	if len(strong) > 0 {
 		fmt.Fprintln(out, "\nThis goes on, because it was there from the start. Look whether it should be:")
 		for _, item := range strong {
-			fmt.Fprintf(out, "  %s %s\n      to stop it: vigil forget %s %s %s\n", fact.Plain(item.Service), view.Explain(item.Habit), host, shellWord(item.Service), shellWord(item.Habit.String()))
+			fmt.Fprintf(out, "  %s %s\n      to stop it: vigil forget %s %s %s\n", fact.Plain(item.Service), view.Explain(item.Habit), host, view.ShellWord(item.Service), view.ShellWord(item.Habit.String()))
 		}
 	}
 	fmt.Fprintf(out, "\n%s were learned and go on: vigil habits %s\n", count(learned, "ordinary habit", "ordinary habits"), host)
 	fmt.Fprintf(out, "\nTo refuse everything else from now on:\n  vigil arm %s --confirm\n", strings.Join(words, " "))
 	return nil
-}
-
-func shellWord(text string) string {
-	if !strings.ContainsAny(text, " '\"\\$`!*?[](){}<>|&;#~") {
-		return text
-	}
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 func runHabit(kind answer.Kind) func(context.Context, []string, streams) error {

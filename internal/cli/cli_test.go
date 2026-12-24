@@ -113,11 +113,3 @@ func TestRecoveryCodes(t *testing.T) {
 		t.Errorf("codes are %s and %s", a, b)
 	}
 }
-
-func TestShellWord(t *testing.T) {
-	for in, want := range map[string]string{"shop": "shop", "user manager (user 1000)": "'user manager (user 1000)'", "a'b": `'a'\''b'`, "x;y": "'x;y'"} {
-		if got := shellWord(in); got != want {
-			t.Errorf("%s became %s", in, got)
-		}
-	}
-}

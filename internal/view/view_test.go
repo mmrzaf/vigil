@@ -279,3 +279,11 @@ func TestStatusCountsWhatWaits(t *testing.T) {
 		t.Errorf("an armed host is %+v", h)
 	}
 }
+
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{"shop": "shop", "user manager (user 1000)": "'user manager (user 1000)'", "a'b": `'a'\''b'`, "x;y": "'x;y'"} {
+		if got := ShellWord(in); got != want {
+			t.Errorf("%s became %s", in, got)
+		}
+	}
+}

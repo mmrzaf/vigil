@@ -38,6 +38,7 @@ func commands() []command {
 		{name: "status", args: "[--json]", what: "How every host is doing; also without any command", run: runStatus},
 		{name: "show", args: "<story> [--json]", what: "What happened, who did it and why it matters", run: runShow},
 		{name: "why", args: "<path|:port|key|container|package> [--host H] [--json]", what: "Who last changed something, and how", run: runWhy},
+		{name: "ask", args: "<question> [--host H] [--since T]", what: "Have a model answer from the journals", run: runAsk},
 		{name: "log", args: "<host> [--since T] [--all] [--json]", what: "What happened on a host", run: runLog},
 		{name: "doors", args: "<host> [--json]", what: "Who can get in, and what is as good as root", run: runDoors},
 		{name: "habits", args: "<host> [service] [--json]", what: "What services normally do", run: runHabits},

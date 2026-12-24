@@ -117,10 +117,11 @@ func IsAbout(f fact.Fact, what string) bool {
 
 // Doors is who can get into a host and what is as good as root there.
 type Doors struct {
-	Keys       []DoorItem `json:"keys"`
-	Accounts   []DoorItem `json:"accounts"`
-	Sudo       []DoorItem `json:"sudo"`
-	Ports      []DoorItem `json:"ports"`
+	Keys     []DoorItem `json:"keys"`
+	Accounts []DoorItem `json:"accounts"`
+	Sudo     []DoorItem `json:"sudo"`
+	Ports    []DoorItem `json:"ports"`
+	// Containers are those that can control the host.
 	Containers []DoorItem `json:"containers"`
 	Strong     []DoorItem `json:"strong"`
 	// Loose is what changed while nobody was watching and nobody answered
@@ -172,7 +173,12 @@ func (v *View) Doors(ctx context.Context, host string) (Doors, error) {
 	doors.Accounts = held(inventory.Accounts)
 	doors.Sudo = held(inventory.Sudo)
 	doors.Ports = held(inventory.Ports)
-	doors.Containers = held(inventory.Containers)
+	for _, container := range inventory.Containers {
+		// Most containers have no power over the host, and need no word.
+		if container.Odd != "" {
+			doors.Containers = append(doors.Containers, DoorItem{Name: container.Name, About: container.About + ", with " + container.Odd})
+		}
+	}
 	habits, err := v.Habits(ctx, host)
 	if err != nil {
 		return Doors{}, err

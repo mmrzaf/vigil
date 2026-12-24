@@ -213,7 +213,7 @@ func checkNode(ctx context.Context, onHost bool) []check {
 		return []check{bad("node", start, "%s", err)}
 	}
 	if now.Sub(status.NodeAt) > time.Minute {
-		return []check{bad("node", start, "does not run; it last did %s", ago(status.NodeAt, now))}
+		return []check{bad("node", start, "does not run; it last did %s", view.Ago(status.NodeAt, now))}
 	}
 	checks := []check{good("node", "runs")}
 	if len(status.Hosts) == 0 {
@@ -235,9 +235,9 @@ func checkHost(h view.HostStatus, now time.Time) check {
 	case h.Silent:
 		fix := "on the host: sudo vigil doctor"
 		if h.Heard.Error != "" {
-			return bad(h.Name, fix, "was last heard %s: %s", ago(h.Heard.At, now), h.Heard.Error)
+			return bad(h.Name, fix, "was last heard %s: %s", view.Ago(h.Heard.At, now), h.Heard.Error)
 		}
-		return bad(h.Name, fix, "was last heard %s", ago(h.Heard.At, now))
+		return bad(h.Name, fix, "was last heard %s", view.Ago(h.Heard.At, now))
 	case h.Heard.Off.Abs() > time.Minute:
 		return bad(h.Name, "on the host: timedatectl", "has a clock that is %s off, so orders may count as too late", h.Heard.Off.Abs().Round(time.Second))
 	}

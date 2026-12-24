@@ -23,6 +23,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/node/store"
 	"github.com/mmrzaf/vigil/internal/pager"
 	"github.com/mmrzaf/vigil/internal/story"
+	"github.com/mmrzaf/vigil/internal/view"
 )
 
 // Options are what a node works with.
@@ -33,8 +34,10 @@ type Options struct {
 	// Folder holds this node's own journal.
 	Folder   string
 	Channels []pager.Channel
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Phraser is nil when no model is configured.
+	Phraser Phraser
+	Log     *slog.Logger
+	Now     func() time.Time
 }
 
 // Node is a running node. Think and what it calls run in one goroutine; the
@@ -62,6 +65,14 @@ type Node struct {
 	digestSeen    time.Time
 	digestTries   int
 	digestAfter   time.Time
+
+	words        map[string]view.Words
+	phraseTries  map[string]phrasing
+	phrases      chan phrased
+	phrasing     bool
+	phraseDay    string
+	phrasesToday int
+	tasks        sync.WaitGroup
 
 	mu      sync.Mutex
 	book    *answer.Book
@@ -98,7 +109,8 @@ func New(ctx context.Context, options Options) (*Node, error) {
 	n := &Node{
 		Options: options, id: identity.OfPrivate(options.Key), journal: writer, board: link.NewBoard(), started: options.Now(),
 		receipts: map[string][]pager.Receipt{}, records: map[string]*pager.Record{}, digests: map[string]bool{}, silences: map[string]*silence{},
-		behind:        map[string]missing{},
+		behind: map[string]missing{},
+		words:  map[string]view.Words{}, phraseTries: map[string]phrasing{}, phrases: make(chan phrased, 1),
 		nodePositions: map[identity.ID]uint64{}, proven: map[identity.ID]bool{},
 		book: answer.NewBook(), changed: make(chan struct{}), links: map[string]LinkState{},
 	}
@@ -108,14 +120,20 @@ func New(ctx context.Context, options Options) (*Node, error) {
 		return nil, err
 	}
 	n.engine = story.NewEngine(stories)
-	if _, err := options.Store.Note(ctx, recordsNote, &n.records); err != nil {
-		return nil, err
+	for name, into := range map[string]any{recordsNote: &n.records, view.WordsNote: &n.words} {
+		if _, err := options.Store.Note(ctx, name, into); err != nil {
+			return nil, err
+		}
 	}
 	return n, nil
 }
 
-// Close closes the node's journal.
-func (n *Node) Close() error { return n.journal.Close() }
+// Close waits for what goes on beside the loop, whose context has to have
+// ended, and closes the node's journal.
+func (n *Node) Close() error {
+	n.tasks.Wait()
+	return n.journal.Close()
+}
 
 // Book returns the owner's decisions as this node knows them. It is replaced
 // and never changed, so it can be read without a lock.
@@ -161,9 +179,13 @@ func (n *Node) Think(ctx context.Context) error {
 	if err := n.listen(ctx); err != nil {
 		return err
 	}
+	if err := n.takeWords(ctx); err != nil {
+		return err
+	}
 	if err := n.tell(ctx); err != nil {
 		return err
 	}
+	n.wantWords(ctx)
 	return n.sendDigest(ctx)
 }
 

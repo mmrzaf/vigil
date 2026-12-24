@@ -272,6 +272,7 @@ type fakeKernel struct {
 	trees    map[kernel.InodeKey]uint32
 	above    map[kernel.InodeKey]uint32
 	unpinned bool
+	again    []uint64
 }
 
 func newFakeKernel() *fakeKernel {
@@ -316,6 +317,7 @@ func (k *fakeKernel) SetTemporary(map[kernel.InodeKey]uint32) error   { return n
 func (k *fakeKernel) SetShells([]string) error                        { return nil }
 func (k *fakeKernel) SetRule(r kernel.Rule, m kernel.Mode) error      { k.rules[r] = m; return nil }
 func (k *fakeKernel) Beat() error                                     { k.beats++; return nil }
+func (k *fakeKernel) ReportAgain(origin uint64) error                 { k.again = append(k.again, origin); return nil }
 func (k *fakeKernel) LetGo() error                                    { k.beats = 0; return nil }
 func (k *fakeKernel) Keep() (bool, error) {
 	removed := k.unpinned

@@ -371,9 +371,17 @@ func runNode(ctx context.Context, args []string, s streams) error {
 	if err != nil {
 		return err
 	}
-	n, err := node.New(ctx, node.Options{
+	options := node.Options{
 		Config: settings, Store: kept, Key: key, Folder: where.folder, Channels: channels(settings, client), Log: log, Now: time.Now,
-	})
+	}
+	model, err := newWriter(settings)
+	if err != nil {
+		return err
+	}
+	if model != nil {
+		options.Phraser = phraser{model}
+	}
+	n, err := node.New(ctx, options)
 	if err != nil {
 		return err
 	}

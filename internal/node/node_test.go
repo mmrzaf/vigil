@@ -22,6 +22,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/node/store"
 	"github.com/mmrzaf/vigil/internal/pager"
+	"github.com/mmrzaf/vigil/internal/story"
 )
 
 // chat stands in for a message service. It is the same chat for every node.
@@ -392,6 +393,76 @@ func TestASensorThatWasSilenced(t *testing.T) {
 	f.live(2 * time.Hour)
 	f.live(5*time.Minute, "web-1")
 	f.expect("web-1 loud: ✅ web-1 · Back", "web-1 loud: 🔴 web-1 · Vigil was silenced")
+}
+
+// words stands in for a model.
+type words struct {
+	mu    sync.Mutex
+	asked int
+	fails bool
+}
+
+func (w *words) Phrase(context.Context, *story.Story) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.asked++
+	if w.fails {
+		return "", errors.New("the model does not answer")
+	}
+	return "Somebody without a key of yours got in.", nil
+}
+
+func (w *words) times() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.asked
+}
+
+// The message goes out at once. The words follow when there are any.
+func TestWordsComeAfterTheMessage(t *testing.T) {
+	t.Parallel()
+	f := newFleet(t, "web-1")
+	model := &words{}
+	f.member("web-1").node.Phraser = model
+	f.happens("web-1", intruder)
+	f.live(10 * time.Second)
+	if n := len(f.chat.messages); n != 1 || strings.Contains(f.chat.messages[0].Text, "got in") {
+		t.Fatalf("%d messages, the first is %q", n, f.chat.messages[0].Text)
+	}
+	f.live(30 * time.Second)
+	f.member("web-1").node.tasks.Wait()
+	f.live(30 * time.Second)
+	got := f.chat.messages[0].Text
+	if len(f.chat.messages) != 1 || !strings.Contains(got, "Somebody without a key of yours got in.") || !strings.Contains(got, "203.0.113.9") {
+		t.Errorf("the owner reads %q", got)
+	}
+	f.live(10 * time.Minute)
+	if n := model.times(); n != 1 {
+		t.Errorf("the model was asked %d times about the same story", n)
+	}
+	// More happened, so the words no longer tell it all.
+	f.happens("web-1", fact.Fact{Kind: fact.ProgramStarted, Author: intruder.Author, Outcome: fact.Refused, Rule: fact.RuleStranger,
+		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}}})
+	f.live(10 * time.Second)
+	if n := len(f.chat.messages); n != 2 || strings.Contains(f.chat.messages[1].Text, "Somebody without") {
+		t.Errorf("%d messages, the last with old words: %q", n, f.chat.messages[n-1].Text)
+	}
+}
+
+func TestAModelThatFailsChangesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFleet(t, "web-1")
+	model := &words{fails: true}
+	f.member("web-1").node.Phraser = model
+	f.happens("web-1", intruder)
+	for range 8 {
+		f.live(11 * time.Minute)
+		f.member("web-1").node.tasks.Wait()
+	}
+	f.expect("web-1 loud: 🔴 web-1 · A stranger logged in")
+	if n := model.times(); n != phraseTries {
+		t.Errorf("asked %d times", n)
+	}
 }
 
 // The sensor gives signs of life, and what it writes reaches nobody.

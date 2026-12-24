@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,6 +179,9 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 		// The owner has dealt with what this author did. The next time is
 		// news again and not a repetition.
 		maps.DeleteFunc(s.recent, func(_ string, r *repeat) bool { return r.fact.Author.Origin == a.Origin })
+		if origin, err := strconv.ParseUint(a.Origin, 16, 64); err == nil {
+			s.try("have the kernel report an author again", s.Kernel.ReportAgain(origin))
+		}
 	}
 	if a.Acts() && s.Now().After(a.Until) {
 		s.record(fact.Fact{Kind: fact.AnswerApplied, Outcome: fact.Refused, Author: owner, Story: a.Story,

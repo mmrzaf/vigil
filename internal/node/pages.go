@@ -60,7 +60,7 @@ func (n *Node) subjects() []subject {
 		if s.Verdict == judge.Quiet && n.records[key] == nil {
 			continue
 		}
-		text := s.Message(n.Config.Zone)
+		text := s.Message(n.Config.Zone, n.wordsFor(s))
 		over := s.Reply != ""
 		if over {
 			text = answered(text, s.Reply)

@@ -295,21 +295,6 @@ func ruleSummary(modes map[string]string) string {
 	return "rehearsing"
 }
 
-func ago(t, now time.Time) string {
-	d := now.Sub(t)
-	switch {
-	case t.IsZero():
-		return "never"
-	case d < 90*time.Second:
-		return "just now"
-	case d < 90*time.Minute:
-		return fmt.Sprintf("%d minutes ago", int(d.Minutes()+0.5))
-	case d < 36*time.Hour:
-		return fmt.Sprintf("%d hours ago", int(d.Hours()+0.5))
-	}
-	return fmt.Sprintf("%d days ago", int(d.Hours()/24+0.5))
-}
-
 // table writes rows with aligned columns.
 func table(rows [][]string) string {
 	var widths []int
