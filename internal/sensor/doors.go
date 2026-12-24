@@ -72,6 +72,9 @@ func (s *Sensor) onDoor(k kernel.Fact, f fact.Fact) {
 	if k.Detail == kernel.DoorMode && k.Class == 0 {
 		f.Door.Class = fact.Setuid
 	}
+	if s.isOwn(f.Author, name) && s.isOwn(f.Author, f.Door.Path) {
+		return
+	}
 	s.observe(context.Background(), k, f)
 	if f.Outcome == fact.Refused {
 		s.recordOnce(repeatKey(f), f)
@@ -747,13 +750,28 @@ var nodeFolders = []string{"/var/lib/vigil/node", "/var/lib/vigil/node/journal"}
 // doorValue is a door's class for the kernel. A service may change a program
 // that nobody but itself runs, and the node its own folders.
 func (s *Sensor) doorValue(name string, class fact.DoorClass) uint32 {
-	if by := s.state.Runs[name]; len(by) == 1 {
-		return kernel.OnlyFor(doorNumbers[class], s.number(by[0]))
-	}
-	if slices.Contains(nodeFolders, name) {
-		return kernel.OnlyFor(doorNumbers[class], s.number(nodeService))
+	if service := s.belongsTo(name); service != "" {
+		return kernel.OnlyFor(doorNumbers[class], s.number(service))
 	}
 	return doorNumbers[class]
+}
+
+// belongsTo returns the one service that may change what is behind a door.
+func (s *Sensor) belongsTo(name string) string {
+	if by := s.state.Runs[name]; len(by) == 1 {
+		return by[0]
+	}
+	if slices.Contains(nodeFolders, name) {
+		return nodeService
+	}
+	return ""
+}
+
+// isOwn reports whether a service changed something of its own. The kernel
+// says nothing about that, except in the first moments of a control group,
+// when it does not know yet whose it is.
+func (s *Sensor) isOwn(a fact.Author, name string) bool {
+	return a.Kind == fact.Service && (s.belongsTo(name) == a.Name || s.belongsTo(path.Dir(name)) == a.Name)
 }
 
 func (s *Sensor) nameDoor(doors map[kernel.NameKey]uint32, name string, number uint32) {

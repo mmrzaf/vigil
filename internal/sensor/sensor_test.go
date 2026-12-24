@@ -1501,4 +1501,16 @@ func TestVigilsOwnFoldersAreGuarded(t *testing.T) {
 	if nodes == self || w.kernel.services[node.Origin].Flags&kernel.ServiceGuarded == 0 {
 		t.Error("the node itself is not guarded")
 	}
+
+	// When the host has just started, the kernel does not know the node yet.
+	before := len(w.facts())
+	w.saw(door(node, kernel.DoorCreated, self, kernel.OutcomeSeen, "/var/lib/vigil/node", "node.db-wal"))
+	if got := w.facts()[before:]; len(got) != 0 {
+		t.Errorf("the node's own work is news: %+v", got)
+	}
+	w.saw(door(w.service("panel"), kernel.DoorCreated, self, kernel.OutcomeSeen, "/var/lib/vigil/node", "node.db-wal"))
+	w.pass(time.Second)
+	if len(w.facts()) == before {
+		t.Error("nothing is said of another service in the node's folder")
+	}
 }
