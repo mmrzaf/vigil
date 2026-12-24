@@ -137,7 +137,12 @@ func changeOf(op uint32) fact.Change {
 func (s *Sensor) pathOf(k kernel.Fact) string {
 	id := scanInode{device: uint64(k.Inode.Device), inode: k.Inode.Inode}
 	if name, ok := s.byInode[id]; ok {
-		return path.Join(name, k.Name)
+		// The number of a file that was replaced goes to another one, which may
+		// be anywhere. Only a door that is gone cannot be asked.
+		now, exists := s.inodeOf(name)
+		if !exists || (scanInode{device: uint64(now.Device), inode: now.Inode}) == id {
+			return path.Join(name, k.Name)
+		}
 	}
 	return path.Join(k.Path, k.Name)
 }

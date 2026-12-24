@@ -1514,3 +1514,25 @@ func TestVigilsOwnFoldersAreGuarded(t *testing.T) {
 		t.Error("nothing is said of another service in the node's folder")
 	}
 }
+
+// When one of its files is replaced, the old file's number goes to the next
+// new one. Whoever writes to that did not touch the door.
+func TestAnOldNumberDoesNotAccuseAnyone(t *testing.T) {
+	w := newWorld(t)
+	w.write("/var/lib/vigil/node/x", "")
+	w.write("/etc/vigil/link.pub", "key\n")
+	w.start()
+	number, _ := w.sensor.inodeOf("/etc/vigil/link.pub")
+	w.write("/etc/vigil/link.new", "key\n")
+	w.must(os.Rename(filepath.Join(w.root, "/etc/vigil/link.new"), filepath.Join(w.root, "/etc/vigil/link.pub")))
+	before := len(w.facts())
+	opened := door(w.service("vigil-node"), kernel.DoorOpened, doorNumbers[fact.Self], kernel.OutcomeSeen, "/var/lib/vigil/node/known_hosts", "")
+	opened.Inode = number
+	w.saw(opened)
+	w.pass(time.Second)
+	for _, f := range w.facts()[before:] {
+		if f.Author.Name == "vigil-node" {
+			t.Errorf("the node is said to have touched %+v", f.Door)
+		}
+	}
+}
