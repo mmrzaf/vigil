@@ -30,10 +30,10 @@ Before a release, Vigil is attacked on a disposable Debian machine and put to or
 | --- | --- |
 | Attacks on an armed server that failed | 19 of 20 |
 | The same attacks that the owner was told of, armed and rehearsing | 20 and 19 of 20 |
-| Ordinary work that succeeded without a false alarm, armed and rehearsing | 17 and 17 of 17 |
+| Ordinary work that succeeded without a false alarm, armed and rehearsing | 19 and 19 of 19 |
 | Ways for root in a service to get a trusted process to act, or to go for Vigil, closed | 50 of 50 |
-| The owner's responses, sabotage of Vigil, and upgrades | 15 of 15 |
-| Cost: a build, an idle core, memory | 0.32 % slower, 1.7 %, 62 MB |
+| The owner's responses, sabotage of Vigil, and upgrades | 16 of 16 |
+| Cost: a build, an idle core, memory | 0.34 % slower, 1.47 %, 52 MB |
 
 The attack that got through on the armed server is a login while the sensor was off; its owner was told once the sensor was back. The one nobody was told of while rehearsing is a service that goes out to the internet for the first time: that is learned.
 

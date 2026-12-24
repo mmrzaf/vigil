@@ -1,7 +1,7 @@
 {
  "mode": "care",
  "day": "2026-12-24",
- "version": "vigil 0.1.0 (commit e1d24e43a9c2, 2026-12-24T06:46:45Z)",
+ "version": "vigil 0.1.0 (commit 968ec74ca38a, 2026-12-24T11:59:39Z)",
  "care": [
   {
    "name": "the doctor finds nothing wrong",
@@ -41,6 +41,12 @@
   },
   {
    "name": "the sensor hangs",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "the sensor is stopped in order",
    "worked": true,
    "paged": false,
    "ok": true
