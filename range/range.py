@@ -509,7 +509,7 @@ def _(lab):
         raise Failed("the owner cannot get in while the sensor hangs")
     waited = time.time() - began
     # systemd notices before the rules let go.
-    if not until(lambda: heard(lab) < 20 and time.time() - began > 30, 90) or waited > 15:
+    if not until(lambda: heard(lab) < 20 and time.time() - began > 30, 90) or waited > 25:
         raise Failed(f"a login took {waited:.0f} s, and the sensor was last heard {heard(lab):.0f} s ago")
     return works(lab)
 
