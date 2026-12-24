@@ -195,7 +195,7 @@ func newPen(where place, key ed25519.PrivateKey, after uint64) (*pen, error) {
 		lock.Close()
 		return nil, errors.New("another vigil command is signing something right now; try again")
 	}
-	writer, damage, err := journal.OpenWriterAfter(where.answers, key, after)
+	writer, damage, err := journal.OpenWriter(where.answers, key, after)
 	if err != nil {
 		lock.Close()
 		return nil, err

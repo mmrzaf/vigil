@@ -33,7 +33,7 @@ func body(n int) json.RawMessage { return json.RawMessage(fmt.Sprintf(`{"n":%d}`
 
 func open(t testing.TB, folder string, key ed25519.PrivateKey) *Writer {
 	t.Helper()
-	w, damage, err := OpenWriter(folder, key)
+	w, damage, err := OpenWriter(folder, key, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestDamagedFilesLeaveTheFolderReadable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, segmentName(1)), []byte("nonsense\nand more\n"), fileMode); err != nil {
 		t.Fatal(err)
 	}
-	again, damage, err := OpenWriter(folder, key)
+	again, damage, err := OpenWriter(folder, key, 0)
 	if err != nil || damage == nil {
 		t.Fatalf("damage is %v, %v", damage, err)
 	}
@@ -292,7 +292,7 @@ func TestSurvivesAPowerCutAtEveryByte(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(folder, headFile), head, fileMode); err != nil {
 				t.Fatal(err)
 			}
-			again, damage, err := OpenWriter(folder, key)
+			again, damage, err := OpenWriter(folder, key, 0)
 			if err != nil || damage != nil {
 				t.Fatalf("cut at %d: %v %+v", size, err, damage)
 			}
@@ -378,7 +378,7 @@ func TestADamagedJournalGoesOnWhereCopiesExpectIt(t *testing.T) {
 	if err := os.WriteFile(name, []byte(strings.Replace(string(content), `{"n":2}`, `{"n":7}`, 1)), fileMode); err != nil {
 		t.Fatal(err)
 	}
-	again, damage, err := OpenWriter(folder, key)
+	again, damage, err := OpenWriter(folder, key, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,11 +416,11 @@ func TestACopyGoesOnAfterDamage(t *testing.T) {
 	if err := os.RemoveAll(folder); err != nil {
 		t.Fatal(err)
 	}
-	if _, damage, err := OpenWriter(filepath.Join(t.TempDir(), "other"), key); err != nil || damage != nil {
+	if _, damage, err := OpenWriter(filepath.Join(t.TempDir(), "other"), key, 0); err != nil || damage != nil {
 		t.Fatalf("a new journal is damaged: %v, %v", damage, err)
 	}
 
-	again, damage, err := OpenWriterAfter(folder, key, 4)
+	again, damage, err := OpenWriter(folder, key, 4)
 	if err != nil || damage == nil {
 		t.Fatalf("damage is %v, %v", damage, err)
 	}
@@ -450,7 +450,7 @@ func TestACopyGoesOnAfterDamage(t *testing.T) {
 func TestASecondDamageGoesOnBehindEveryCopy(t *testing.T) {
 	t.Parallel()
 	ahead := uint64(time.Now().Unix()) + 5000
-	w, damage, err := OpenWriterAfter(filepath.Join(t.TempDir(), "journal"), testKey(t), ahead)
+	w, damage, err := OpenWriter(filepath.Join(t.TempDir(), "journal"), testKey(t), ahead)
 	if err != nil || damage == nil {
 		t.Fatalf("damage is %v, %v", damage, err)
 	}
@@ -471,7 +471,7 @@ func TestLostEntriesAreNoticed(t *testing.T) {
 	if err := os.Truncate(filepath.Join(folder, segmentName(1)), 0); err != nil {
 		t.Fatal(err)
 	}
-	again, damage, err := OpenWriter(folder, key)
+	again, damage, err := OpenWriter(folder, key, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +669,7 @@ func TestAKeyIsPrivateAndStable(t *testing.T) {
 
 func FuzzFollow(f *testing.F) {
 	key := testKey(f)
-	w, _, err := OpenWriter(f.TempDir(), key)
+	w, _, err := OpenWriter(f.TempDir(), key, 0)
 	if err != nil {
 		f.Fatal(err)
 	}

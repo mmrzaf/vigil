@@ -41,7 +41,7 @@ func newDesk(t *testing.T) *desk {
 		d.must(err)
 	}
 	for writer, key := range map[**journal.Writer]ed25519.PrivateKey{&d.answers: d.owner, &d.facts: d.sensor} {
-		w, _, err := journal.OpenWriter(filepath.Join(t.TempDir(), "journal"), key)
+		w, _, err := journal.OpenWriter(filepath.Join(t.TempDir(), "journal"), key, 0)
 		d.must(err)
 		*writer = w
 		t.Cleanup(func() { w.Close() })

@@ -2,6 +2,7 @@ package story
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -361,7 +362,7 @@ func TestForgettingOldStories(t *testing.T) {
 	if len(dropped) != 1 || dropped[0] != old {
 		t.Errorf("dropped %d", len(dropped))
 	}
-	if _, err := teller.engine.Find(old.ID); err == nil {
-		t.Error("the old story can still be found")
+	if slices.Contains(teller.engine.All(), old) {
+		t.Error("the old story is still there")
 	}
 }

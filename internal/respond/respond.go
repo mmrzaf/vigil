@@ -20,16 +20,16 @@ import (
 
 // Step is one thing to do.
 type Step struct {
-	Text string `json:"text"`
+	Text string
 	// Where is "here" for the laptop or the host's name.
-	Where   string `json:"where,omitempty"`
-	Command string `json:"command,omitempty"`
+	Where   string
+	Command string
 }
 
 // Part is a group of steps.
 type Part struct {
-	Title string `json:"title"`
-	Steps []Step `json:"steps"`
+	Title string
+	Steps []Step
 }
 
 const here = "here"

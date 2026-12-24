@@ -43,7 +43,6 @@ func commands() []command {
 		{name: "doors", args: "<host> [--json]", what: "Who can get in, and what is as good as root", run: runDoors},
 		{name: "habits", args: "<host> [service] [--json]", what: "What services normally do", run: runHabits},
 		{name: "prove", args: "<host> [--deep] [--accept] [--json]", what: "What on a host its packages do not explain", run: runProve},
-		{name: "ui", args: "[--port N]", what: "The same on one screen, in your browser", run: runUI},
 		{name: "mine", args: "<story> [--always]", what: "That was me", run: runMine},
 		{name: "intruder", args: "<story>", what: "It was not me: how to hold them and what to clean up", run: runIntruder},
 		{name: "freeze", args: "<story>", what: "Pause everything the author runs", run: runOrder(answer.Freeze)},

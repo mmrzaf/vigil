@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -332,20 +331,6 @@ func (s *Story) explain(j judge.Judgement) {
 	if j.Verdict > judge.Quiet && !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == j.Code }) {
 		s.Reasons = append(s.Reasons, Reason{Code: j.Code, Verdict: j.Verdict, Why: j.Why})
 	}
-}
-
-// Find returns the story whose ID begins with the given letters.
-func (e *Engine) Find(prefix string) ([]*Story, error) {
-	var found []*Story
-	for _, s := range e.stories {
-		if strings.HasPrefix(s.ID, strings.ToLower(prefix)) {
-			found = append(found, s)
-		}
-	}
-	if len(found) == 0 {
-		return nil, fmt.Errorf("there is no story %q", prefix)
-	}
-	return found, nil
 }
 
 // Forget drops stories that ended before a time.

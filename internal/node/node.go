@@ -107,7 +107,7 @@ func New(ctx context.Context, options Options) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	writer, damage, err := journal.OpenWriterAfter(filepath.Join(options.Folder, "journal"), options.Key, own.Seq)
+	writer, damage, err := journal.OpenWriter(filepath.Join(options.Folder, "journal"), options.Key, own.Seq)
 	if err != nil {
 		return nil, err
 	}

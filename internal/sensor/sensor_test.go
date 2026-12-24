@@ -507,7 +507,7 @@ func TestArmingAndLearningEnd(t *testing.T) {
 
 func TestAForgedAnswerChangesNothing(t *testing.T) {
 	w := newWorld(t).start()
-	forger, _, err := journal.OpenWriter(t.TempDir(), testKey(t))
+	forger, _, err := journal.OpenWriter(t.TempDir(), testKey(t), 0)
 	w.must(err)
 	body, err := answer.Answer{Kind: answer.SetRule, Host: "web-1", Mode: answer.Off}.Encode()
 	w.must(err)

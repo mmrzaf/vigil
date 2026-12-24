@@ -122,8 +122,8 @@ func (n *Node) thinkOn(ctx context.Context) error {
 	}
 }
 
-// noteStatus leaves a note about the hosts for the owner's commands and the
-// screen, which read the store and do not talk to the node.
+// noteStatus leaves a note about the hosts for the owner's commands, which
+// read the store and do not talk to the node.
 func (n *Node) noteStatus(ctx context.Context) error {
 	if n.Now().Sub(n.noted) < 3*time.Second {
 		return nil

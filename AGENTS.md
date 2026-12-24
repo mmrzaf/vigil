@@ -2,7 +2,7 @@
 
 Vigil protects a few Linux servers run by one person: it knows who every process acts for, refuses what does not belong, and explains every change. Start with `docs/product.md` (what it does), `docs/architecture.md` (parts and who writes what), `docs/kernel.md` (the contract with the kernel programs) and `docs/threat-model.md`. The words in `docs/glossary.md` are the only names for their concepts.
 
-Follows iso 0.1.0. Conditions that hold: `cli tool`, `persistent state`, `async messaging`, `browser client`, `model-assisted`, `repository`. Exceptions are decision records.
+Follows iso 0.1.0. Conditions that hold: `cli tool`, `persistent state`, `async messaging`, `model-assisted`, `repository`. Exceptions are decision records.
 
 ## Commands
 

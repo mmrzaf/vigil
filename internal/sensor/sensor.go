@@ -187,7 +187,7 @@ func New(cfg Config) (*Sensor, error) {
 		cfg.Log.Error("the sensor's state cannot be read; starting over", "error", err)
 		before = state{}
 	}
-	writer, damage, err := journal.OpenWriterAfter(cfg.JournalFolder, cfg.Key, before.Seq)
+	writer, damage, err := journal.OpenWriter(cfg.JournalFolder, cfg.Key, before.Seq)
 	if err != nil {
 		return nil, err
 	}

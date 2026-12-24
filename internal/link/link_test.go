@@ -49,7 +49,7 @@ func newWriter(t *testing.T) *writer {
 
 func withKey(t *testing.T, key ed25519.PrivateKey) *writer {
 	t.Helper()
-	w, _, err := journal.OpenWriter(t.TempDir(), key)
+	w, _, err := journal.OpenWriter(t.TempDir(), key, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

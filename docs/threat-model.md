@@ -54,7 +54,6 @@ The weakness of any label is a trusted process that does what a restricted one a
 | Taking over the node | No privileges, no signing key for facts, cannot lift a rule |
 | Forging an answer | Answers are signed on the laptop, name one host, and are used once. Orders expire after an hour |
 | Making it refuse the owner | The ways in and the ways to tell the owner do not depend on habits: the SSH server, logins, the node and its links |
-| Reading the screen from another account on the laptop, or from a web page | A key in the address, a cookie no other site can send, and no other name than the loopback address |
 | Taking over a link key | It can only copy journals. It reads history and changes nothing |
 | Hostile text in logs and names | Treated as data everywhere, cut to length, escaped on output. Printed commands contain only values that were parsed |
 | Text aimed at the language model | The model decides nothing, has no tools, and sees placeholders. Its reply must match a schema and cite facts that exist |

@@ -19,7 +19,6 @@ unpacks clang 19, libbpf headers and QEMU into `~/.cache/vigil-lab`. A user who 
 | `make fuzz` | Every parser for a few seconds, `FUZZ_TIME=1m` for longer |
 | `make bpf` | The kernel programs. Commit the object together with the source; `make check` compares them |
 | `make dist VERSION=1.2.3` | A release in `dist/`. The same commit gives the same bytes |
-| `VIGIL_DEMO=full go test -run TestShow ./internal/ui` | The screen with an invented fleet. Also `mess`, `quiet`, `live` and `empty` |
 
 ## The attack range
 
@@ -56,8 +55,8 @@ internal/{identity,answer,trust,habit,judge,story}
                      decide, without input or output
 internal/sensor      the part with root: labels, habits, scans, the journal
 internal/node        the part with network: stories, messages, links
-internal/{journal,link,pager,view,writer,ui,archive}
-                     signed logs, copying, messages, questions, the model, the screen, packages
+internal/{journal,link,pager,view,writer,archive}
+                     signed logs, copying, messages, questions, the model, packages
 internal/cli         the commands
 packaging, scripts   units, the package, releases
 range                the attack range

@@ -8,7 +8,7 @@ Vigil is one Go binary, `vigil`, and a set of kernel programs embedded in it.
 │ kernel   authors, rules, facts            │          │ vigil (commands)         │
 │    ▲ maps        │ ring buffer            │          │   │ signs answers        │
 │    │             ▼                        │   ssh    │   ▼                      │
-│ vigil sensor   root, no network           │◀────────▶│ vigil node ──▶ vigil ui  │
+│ vigil sensor   root, no network           │◀────────▶│ vigil node               │
 │    │ signed journal   ▲ signed answers    │          └──────────────────────────┘
 │    ▼                  │                   │                    ▲ ssh
 │ vigil node     network, no root ──────────┼──▶ Telegram        ▼
@@ -25,7 +25,6 @@ Vigil is one Go binary, `vigil`, and a set of kernel programs embedded in it.
 | `vigil session` | root, started by PAM | Hands a new login to the sensor and waits for its label |
 | `vigil link` | user `vigil`, started by sshd | Joins an SSH connection to the local node |
 | `vigil <command>` | the owner | Reads the node's store, signs answers |
-| `vigil ui` | the owner, loopback only | The live screen |
 
 The part with root never talks to the internet. The part that talks to the internet has no root, and cannot write the host's journal because it does not hold the key.
 

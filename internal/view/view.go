@@ -12,7 +12,6 @@ import (
 
 	"github.com/mmrzaf/vigil/internal/answer"
 	"github.com/mmrzaf/vigil/internal/fact"
-	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/story"
 )
@@ -218,13 +217,4 @@ func held(list []fact.Held) []DoorItem {
 		items = append(items, DoorItem{Name: h.Name, About: h.About, Odd: h.Odd})
 	}
 	return items
-}
-
-// Journals returns the journals of a host.
-func (v *View) Journals(host string) (sensor, node identity.ID, ok bool) {
-	h := v.Book.Hosts[host]
-	if h == nil {
-		return "", "", false
-	}
-	return h.Sensor, h.Node, true
 }

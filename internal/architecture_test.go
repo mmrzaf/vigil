@@ -80,7 +80,7 @@ func TestTheSensorHasNoCodeForTheInternet(t *testing.T) {
 				t.Errorf("%s uses %s", path, imported)
 			}
 			inside, ours := strings.CutPrefix(imported, module)
-			if ours && slices.Contains([]string{"node", "pager", "link", "writer", "ui"}, strings.Split(inside, "/")[0]) {
+			if ours && slices.Contains([]string{"node", "pager", "link", "writer"}, strings.Split(inside, "/")[0]) {
 				t.Errorf("%s uses %s, which belongs to the node", path, imported)
 			}
 		}

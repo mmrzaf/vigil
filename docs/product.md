@@ -56,7 +56,6 @@ Failed break-in attempts are counted in the digest and never sent on their own.
 | `vigil prove <host>` | Which programs and doors does nothing explain? `--deep` compares with the packages themselves, not with the host's own lists |
 | `vigil ask <question>` | The same journals, in words, if a model is configured. The entries it rests on are always shown |
 | `vigil doctor` | Does everything here work, and what is to be done if not? |
-| `vigil ui` | All of it on one screen: who did what, and when |
 
 ## It lets you decide
 

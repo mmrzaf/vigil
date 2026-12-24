@@ -58,7 +58,7 @@ func newWorld(t *testing.T) *world {
 	w.booted = w.now.Add(-100 * time.Hour)
 	w.groups = filepath.Join(w.root, "sys/fs/cgroup")
 	w.key, w.owner = testKey(t), testKey(t)
-	answers, _, err := journal.OpenWriter(filepath.Join(t.TempDir(), "owner"), w.owner)
+	answers, _, err := journal.OpenWriter(filepath.Join(t.TempDir(), "owner"), w.owner, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

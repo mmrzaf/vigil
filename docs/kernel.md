@@ -74,7 +74,7 @@ A rule also rests, armed or not, while the sensor does not have what the rule go
 - `stranger`, when logins cannot be labelled: the login helper's line is gone from `/etc/pam.d/sshd`, as after an upgrade that brings its own file, the program is gone, or the SSH server does not use PAM. Everybody would be a stranger, the owner too. Sessions without a label are then not held by any other rule either. It refuses again within two seconds of the line being back.
 - The rules that go by habits, `program`, `doors`, `reach`, `outbound` and `power`, when the order to arm is older than the sensor's first look at this host. Then its memory was lost or the host was set up anew, and what the host does every day would be refused. They refuse again when the owner arms them again.
 
-Either is a page. The sensor signs which rules rest together with its sign of life, so that no screen calls such a rule armed. Only somebody the owner trusts can bring it about: the files are doors, and Vigil's own are closed.
+Either is a page. The sensor signs which rules rest together with its sign of life, so that `vigil` never calls such a rule armed. Only somebody the owner trusts can bring it about: the files are doors, and Vigil's own are closed.
 
 The programs and maps stay in the kernel while the sensor restarts, so an upgrade loses no labels. The sensor checks that they are still pinned and puts them back if somebody removed them.
 

@@ -111,7 +111,7 @@ func key(t *testing.T) ed25519.PrivateKey {
 
 func writerFor(t *testing.T, k ed25519.PrivateKey) *journal.Writer {
 	t.Helper()
-	w, _, err := journal.OpenWriter(filepath.Join(t.TempDir(), "journal"), k)
+	w, _, err := journal.OpenWriter(filepath.Join(t.TempDir(), "journal"), k, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +603,7 @@ func TestARealRun(t *testing.T) {
 	}
 	sensorFolder := filepath.Join(t.TempDir(), "sensor")
 	sensorKey := key(t)
-	sensor, _, err := journal.OpenWriter(sensorFolder, sensorKey)
+	sensor, _, err := journal.OpenWriter(sensorFolder, sensorKey, 0)
 	f.must(err)
 	defer sensor.Close()
 	f.answer(answer.Answer{Kind: answer.AddHost, Host: "web-1", Sensor: identity.OfPrivate(sensorKey), Node: identity.OfPrivate(web.key)})

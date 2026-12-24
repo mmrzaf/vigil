@@ -59,14 +59,11 @@ type Damage struct {
 // when the power went is removed: nobody was told it existed. Any other damage
 // moves the files aside, and the journal goes on with a number that no copy
 // can have yet.
-func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error) {
-	return OpenWriterAfter(folder, key, 0)
-}
-
-// OpenWriterAfter is OpenWriter for somebody who knows from elsewhere how far
-// the journal went. One that ends before that was cut or put back from an
-// older copy.
-func OpenWriterAfter(folder string, key ed25519.PrivateKey, seq uint64) (*Writer, *Damage, error) {
+//
+// seq is how far the journal went, for somebody who knows it from elsewhere,
+// or 0. A journal that ends before that was cut or put back from an older
+// copy.
+func OpenWriter(folder string, key ed25519.PrivateKey, seq uint64) (*Writer, *Damage, error) {
 	if err := os.MkdirAll(folder, folderMode); err != nil {
 		return nil, nil, fmt.Errorf("create the journal folder: %w", err)
 	}
