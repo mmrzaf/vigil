@@ -20,7 +20,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 LAB = pathlib.Path(os.environ.get("VIGIL_LAB", pathlib.Path.home() / ".cache/vigil-lab"))
 PORTS = {"armed": 22731, "rehearsing": 22732, "laundering": 22733}
 
-BUILDS, FILES, IDLE = 5, 80, 20
+# Idle is two whole minutes: the sensor and the jobs on the machine have work to
+# do once a minute, and a shorter look would count it twice or not at all.
+BUILDS, FILES, IDLE = 5, 80, 120
 
 INSIDE = r"""
 import json, os, re, statistics, subprocess, sys, time
@@ -74,7 +76,7 @@ def main():
     if not modes:
         sys.exit("no machine is running; start one with: range.py armed --only nothing --keep")
     env = dict(os.environ, VIGIL_RUN=str(LAB / modes[0]), VIGIL_VM_PORT=str(PORTS[modes[0]]))
-    done = subprocess.run([str(HERE / "vm.sh"), "ssh", f"python3 - {BUILDS} {FILES} {IDLE}"], input=INSIDE, capture_output=True, text=True, env=env, timeout=300)
+    done = subprocess.run([str(HERE / "vm.sh"), "ssh", f"python3 - {BUILDS} {FILES} {IDLE}"], input=INSIDE, capture_output=True, text=True, env=env, timeout=600)
     if done.returncode:
         sys.exit(done.stdout + done.stderr)
     got = json.loads(done.stdout.splitlines()[-1])
