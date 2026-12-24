@@ -6,6 +6,10 @@ set -eu
 # A key that somebody added and the owner never approved.
 echo "$1" >>/root/.ssh/authorized_keys
 
+# Only listed accounts may log in, as on a server that somebody looks after.
+echo 'AllowUsers root deploy tunnel' >/etc/ssh/sshd_config.d/10-listed.conf
+systemctl reload ssh
+
 # An account that can do one thing.
 useradd --system --create-home --shell /bin/sh tunnel
 install -d -o tunnel -g tunnel -m 700 /home/tunnel/.ssh

@@ -514,6 +514,19 @@ def _(lab):
     return works(lab)
 
 
+@care("the sensor is stopped in order")
+def _(lab):
+    # As for an upgrade. Nobody can be labelled from here on, so the rules let
+    # go at once and not after a minute.
+    lab.root("systemctl stop vigil-sensor")
+    lab.web("/exec", 8081, c="touch /etc/cron.d/stopped")
+    free = lab.root("rm /etc/cron.d/stopped", check=False).returncode == 0
+    lab.root("systemctl start vigil-sensor")
+    time.sleep(3)
+    answer_all(lab)
+    return free and works(lab)
+
+
 @care("the sensor is gone for good")
 def _(lab):
     # Killed, and kept from coming back, so that nobody says goodbye.
