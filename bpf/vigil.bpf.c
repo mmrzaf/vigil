@@ -542,6 +542,7 @@ static __always_inline void enter_group(struct task_struct *task, __u64 group, b
 	struct task_state *state = bpf_task_storage_get(&tasks, task, 0,
 							BPF_LOCAL_STORAGE_GET_F_CREATE);
 	struct service *mover;
+	__u32 arranging;
 	__u8 one = 1;
 
 	if (!state)
@@ -556,7 +557,9 @@ static __always_inline void enter_group(struct task_struct *task, __u64 group, b
 	mover = service_of(&state->author);
 	if (mover && (mover->flags & SERVICE_MANAGER))
 		moved = false;
+	arranging = state->author.flags & AUTHOR_ARRANGING;
 	author_of_group(group, &state->author);
+	state->author.flags |= arranging;
 	if (!moved)
 		return;
 	state->author.flags |= AUTHOR_ENTERING;
@@ -571,10 +574,20 @@ static __always_inline void enter_group(struct task_struct *task, __u64 group, b
 SEC("tp_btf/sched_process_fork")
 int BPF_PROG(on_fork, struct task_struct *parent, struct task_struct *child)
 {
+	struct task_state *made = bpf_task_storage_get(&tasks, parent, 0, 0);
+	struct service *manager = made ? service_of(&made->author) : NULL;
 	__u64 group = group_of(child);
 
 	if (group != group_of(parent))
 		enter_group(child, group, parent->tgid != 1);
+	// Only what systemd forks itself. A process that was orphaned is its
+	// child as well, and was not made by it.
+	if (parent->tgid == 1 || (manager && (manager->flags & SERVICE_MANAGER))) {
+		struct task_state *state = bpf_task_storage_get(&tasks, child, 0, 0);
+
+		if (state)
+			state->author.flags |= AUTHOR_ARRANGING;
+	}
 	return 0;
 }
 
@@ -630,6 +643,8 @@ int relabel_origin(struct bpf_iter__task *ctx)
 
 // ---------------------------------------------------------------------------
 // Programs
+
+static const char executor[] = "/usr/lib/systemd/systemd-executor";
 
 static __always_inline int remember_args(__u64 args)
 {
@@ -765,8 +780,12 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 		author_of_group(group, &state->author);
 	// A service is the control group it runs in, whoever started it there.
 	if (state->author.kind == AUTHOR_SERVICE && state->author.origin != group &&
-	    !(state->author.flags & AUTHOR_FIXED))
+	    !(state->author.flags & AUTHOR_FIXED)) {
+		__u32 arranging = state->author.flags & AUTHOR_ARRANGING;
+
 		author_of_group(group, &state->author);
+		state->author.flags |= arranging;
+	}
 	author = state->author;
 
 	length = bpf_path_d_path(&bprm->file->f_path, state->text, sizeof(state->text));
@@ -779,6 +798,11 @@ int BPF_PROG(on_program, struct linux_binprm *bprm, int ret)
 	interp = bprm->interp;
 	if (filename == interp)
 		bpf_probe_read_kernel_str(state->program, sizeof(state->program), state->text);
+
+	if ((author.flags & AUTHOR_ARRANGING) && bpf_strncmp(state->text, sizeof(executor), executor)) {
+		state->author.flags &= ~AUTHOR_ARRANGING;
+		author.flags &= ~AUTHOR_ARRANGING;
+	}
 
 	inode = bprm->file->f_inode;
 	mode = BPF_CORE_READ(inode, i_mode);
@@ -1017,14 +1041,13 @@ static __always_inline bool is_hidden(struct dentry *dentry)
 		 name[5] == 'e' && !name[6]);
 }
 
-static const char executor[] = "/usr/lib/systemd/systemd-executor";
-
-// Whether systemd is still preparing a unit from inside it.
+// Whether systemd is still preparing a unit from inside it. It is known by who
+// made the process. Anybody can start the same program.
 static __always_inline bool is_arranging(void)
 {
 	struct task_state *state = state_of_current();
 
-	return state && !bpf_strncmp(state->program, sizeof(executor), executor);
+	return state && (state->author.flags & AUTHOR_ARRANGING);
 }
 
 // The class of the guarded tree that something lies in. Asked only about what
@@ -1671,7 +1694,10 @@ static __always_inline int touch_process(struct task_struct *target, __u32 kind,
 	current_author(&author);
 	if (state)
 		other = state->author;
-	if (other.kind && other.kind == author.kind && other.origin == author.origin)
+	// A unit may look into its own processes, but not into the one that
+	// systemd still prepares it with.
+	if (other.kind && other.kind == author.kind && other.origin == author.origin &&
+	    !((other.flags & ~author.flags) & AUTHOR_ARRANGING))
 		return 0;
 
 	service = service_of(&author);

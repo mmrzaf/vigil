@@ -19,6 +19,7 @@ An author is `{kind, flags, origin}`, kept in task storage.
 | `ARRIVING` | sshd is still setting the session up, as root. Ends at the first program |
 | `VIA_RUNTIME` | The process entered a container from outside, as `docker exec` and health checks do. It did not come from the service |
 | `ENTERING` | Still the runtime's own process, on its way into a container |
+| `ARRANGING` | systemd made the process and still prepares the unit from inside it. Ends at the unit's own program. It goes by who made the process, not by the program's name |
 | `FIXED` | The label does not follow the control group |
 | `VIGIL` | The sensor itself |
 

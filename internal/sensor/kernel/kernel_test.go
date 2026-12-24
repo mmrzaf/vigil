@@ -70,7 +70,7 @@ func TestConstantsMatchTheHeader(t *testing.T) {
 		"AUTHOR_OWNER": uint32(AuthorOwner), "AUTHOR_STRANGER": uint32(AuthorStranger),
 		"AUTHOR_SERVICE":  uint32(AuthorService),
 		"AUTHOR_ARRIVING": AuthorArriving, "AUTHOR_VIA_RUNTIME": AuthorViaRuntime, "AUTHOR_VIGIL": AuthorVigil,
-		"AUTHOR_FIXED": AuthorFixed, "AUTHOR_ENTERING": AuthorEntering,
+		"AUTHOR_FIXED": AuthorFixed, "AUTHOR_ENTERING": AuthorEntering, "AUTHOR_ARRANGING": AuthorArranging,
 		"RULE_NONE": uint32(RuleNone), "RULE_STRANGER": uint32(RuleStranger), "RULE_SHELL": uint32(RuleShell),
 		"RULE_PROGRAM": uint32(RuleProgram), "RULE_DOORS": uint32(RuleDoors), "RULE_REACH": uint32(RuleReach),
 		"RULE_OUTBOUND": uint32(RuleOutbound), "RULE_POWER": uint32(RulePower), "RULE_SELF": uint32(RuleSelf),

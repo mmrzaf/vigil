@@ -39,6 +39,9 @@ enum author_flags {
 	AUTHOR_FIXED = 1 << 3,
 	// The process is still the runtime's, on its way into a container.
 	AUTHOR_ENTERING = 1 << 4,
+	// systemd itself made this process, and it still prepares the unit from
+	// inside it. Ends at the unit's own program.
+	AUTHOR_ARRANGING = 1 << 5,
 };
 
 enum rule {
