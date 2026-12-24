@@ -60,7 +60,7 @@ func runMine(ctx context.Context, args []string, s streams) error {
 		}
 		answers, said = append(answers, more...), append(said, text...)
 	}
-	if err := d.decide(answers...); err != nil {
+	if err := d.decide(ctx, answers...); err != nil {
 		return err
 	}
 	fmt.Fprintln(s.out, strings.Join(said, "\n"))
@@ -125,7 +125,7 @@ func runIntruder(ctx context.Context, args []string, s streams) error {
 	if one.Reply == answer.Intruder {
 		return nil
 	}
-	return d.decide(answer.Answer{Kind: answer.Intruder, Host: one.Host, Story: one.ID, Origin: one.Author.Origin})
+	return d.decide(ctx, answer.Answer{Kind: answer.Intruder, Host: one.Host, Story: one.ID, Origin: one.Author.Origin})
 }
 
 func runOrder(kind answer.Kind) func(context.Context, []string, streams) error {
@@ -150,7 +150,7 @@ func runOrder(kind answer.Kind) func(context.Context, []string, streams) error {
 				return err
 			}
 		}
-		if err := d.decide(answer.Answer{
+		if err := d.decide(ctx, answer.Answer{
 			Kind: kind, Host: one.Host, Story: one.ID, Origin: one.Author.Origin, Until: time.Now().Add(orderLasts),
 		}); err != nil {
 			return err
@@ -246,7 +246,7 @@ func runRules(mode answer.Mode) func(context.Context, []string, streams) error {
 		if mode == answer.Armed && !*confirm {
 			return d.beforeArming(ctx, s.out, host, words)
 		}
-		if err := d.decide(answers...); err != nil {
+		if err := d.decide(ctx, answers...); err != nil {
 			return err
 		}
 		fmt.Fprintf(s.out, "%s: %s.\n", host, map[answer.Mode]string{
@@ -325,7 +325,7 @@ func runHabit(kind answer.Kind) func(context.Context, []string, streams) error {
 		if !slices.ContainsFunc(items, func(item view.HabitItem) bool { return item.Service == words[1] }) {
 			return fmt.Errorf("%s has no service %q; see: vigil habits %s", host, words[1], host)
 		}
-		if err := d.decide(answer.Answer{Kind: kind, Host: host, Service: words[1], Habit: h.String()}); err != nil {
+		if err := d.decide(ctx, answer.Answer{Kind: kind, Host: host, Service: words[1], Habit: h.String()}); err != nil {
 			return err
 		}
 		if kind == answer.AllowHabit {
@@ -376,7 +376,7 @@ func runKey(ctx context.Context, args []string, s streams) error {
 		if *robot {
 			role = answer.RobotRole
 		}
-		if err := d.decide(answer.Answer{Kind: answer.ApproveKey, Key: words[1], Name: words[2], Role: role, Host: *on}); err != nil {
+		if err := d.decide(ctx, answer.Answer{Kind: answer.ApproveKey, Key: words[1], Name: words[2], Role: role, Host: *on}); err != nil {
 			return err
 		}
 		fmt.Fprintf(s.out, "Approved “%s”.\n", words[2])
@@ -385,7 +385,7 @@ func runKey(ctx context.Context, args []string, s streams) error {
 		if _, known := d.view.Book.KeyOn(*on, words[1]); !known {
 			return errors.New("this key is not approved; see: vigil key")
 		}
-		if err := d.decide(answer.Answer{Kind: answer.RevokeKey, Key: words[1], Host: *on}); err != nil {
+		if err := d.decide(ctx, answer.Answer{Kind: answer.RevokeKey, Key: words[1], Host: *on}); err != nil {
 			return err
 		}
 		fmt.Fprintln(s.out, "Revoked. Whoever is logged in with it is a stranger now. It still opens the account until you take it out of authorized_keys.")
@@ -438,7 +438,7 @@ func runPlace(ctx context.Context, args []string, s streams) error {
 		}
 		place = netip.PrefixFrom(address, address.BitLen())
 	}
-	if err := d.decide(answer.Answer{Kind: kind, Place: place.Masked(), Host: *on}); err != nil {
+	if err := d.decide(ctx, answer.Answer{Kind: kind, Place: place.Masked(), Host: *on}); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out, "%s: %s.\n", place.Masked(), map[answer.Kind]string{

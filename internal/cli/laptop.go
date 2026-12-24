@@ -22,6 +22,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/node"
 	"github.com/mmrzaf/vigil/internal/node/store"
 	"github.com/mmrzaf/vigil/internal/view"
+	"github.com/mmrzaf/vigil/packaging"
 )
 
 // parse reads flags wherever they stand and checks how many words are left.
@@ -119,7 +120,7 @@ type pen struct {
 }
 
 // takePen opens the owner's journal for writing.
-func takePen(where place) (*pen, error) {
+func takePen(ctx context.Context, where place) (*pen, error) {
 	if where.answers == "" {
 		return nil, errors.New("decisions are made on your laptop, not on a host")
 	}
@@ -130,10 +131,22 @@ func takePen(where place) (*pen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newPen(where, key)
+	// What was signed has been copied into the node's store. If the journal
+	// ends before that, it was put back from an older copy.
+	var signed uint64
+	file, _ := node.ReadFolders(where.folder)
+	if kept, err := store.Open(ctx, file, true); err == nil {
+		head, err := kept.Head(ctx, identity.OfPrivate(key))
+		kept.Close()
+		if err != nil {
+			return nil, err
+		}
+		signed = head.Seq
+	}
+	return newPen(where, key, signed)
 }
 
-func newPen(where place, key ed25519.PrivateKey) (*pen, error) {
+func newPen(where place, key ed25519.PrivateKey, after uint64) (*pen, error) {
 	if err := os.MkdirAll(filepath.Dir(where.answers), 0o700); err != nil {
 		return nil, fmt.Errorf("make the folder for your decisions: %w", err)
 	}
@@ -145,15 +158,15 @@ func newPen(where place, key ed25519.PrivateKey) (*pen, error) {
 		lock.Close()
 		return nil, errors.New("another vigil command is signing something right now; try again")
 	}
-	writer, damage, err := journal.OpenWriter(where.answers, key)
+	writer, damage, err := journal.OpenWriterAfter(where.answers, key, after)
 	if err != nil {
 		lock.Close()
 		return nil, err
 	}
 	if damage != nil {
-		writer.Close()
-		lock.Close()
-		return nil, fmt.Errorf("the journal of your decisions is damaged (%w); the files are in %s. Restore them from a backup before you decide anything else", damage.Cause, damage.Moved)
+		// Nothing is lost: the decisions are in the stores of every node, and
+		// the journal goes on behind them.
+		fmt.Fprintf(os.Stderr, "The journal of your decisions was damaged (%v). What was found is in %s. Your earlier decisions still count.\n", damage.Cause, damage.Moved)
 	}
 	return &pen{journal: writer, lock: lock, id: identity.OfPrivate(key)}, nil
 }
@@ -177,15 +190,15 @@ func (p *pen) close() {
 }
 
 // decide signs answers with the owner's key.
-func (d *desk) decide(answers ...answer.Answer) error {
-	_, err := d.decideNumbered(answers...)
+func (d *desk) decide(ctx context.Context, answers ...answer.Answer) error {
+	_, err := d.decideNumbered(ctx, answers...)
 	return err
 }
 
 // decideNumbered also returns the number of the last answer, by which a host
 // refers to it.
-func (d *desk) decideNumbered(answers ...answer.Answer) (uint64, error) {
-	p, err := takePen(d.place)
+func (d *desk) decideNumbered(ctx context.Context, answers ...answer.Answer) (uint64, error) {
+	p, err := takePen(ctx, d.place)
 	if err != nil {
 		return 0, err
 	}
@@ -231,7 +244,7 @@ func runInit(_ context.Context, args []string, s streams) error {
 			return fmt.Errorf("write your settings: %w", err)
 		}
 	}
-	p, err := newPen(where, key)
+	p, err := newPen(where, key, 0)
 	if err != nil {
 		return err
 	}
@@ -239,12 +252,43 @@ func runInit(_ context.Context, args []string, s streams) error {
 	if err := p.sign(answer.Answer{Kind: answer.AddLaptop, Node: identity.OfPrivate(nodeKey)}); err != nil {
 		return err
 	}
+	if err := installLaptopUnit(where); err != nil {
+		return err
+	}
 	fmt.Fprintf(s.out, `Made the key that signs your decisions: %s
 Whoever has it speaks for you. Back it up where only you can reach it.
 
 Your settings are in %s
-Next, protect a server:  vigil enroll web-1 deploy@web-1.example.com
+
+Let this laptop listen from now on:
+  systemctl --user enable --now vigil-node
+Then protect a server:
+  vigil enroll web-1 deploy@web-1.example.com
 `, ownerKeyFile(where), settings)
+	return nil
+}
+
+// installLaptopUnit gives systemd the unit of this laptop's node, unless a
+// package brought it.
+func installLaptopUnit(where place) error {
+	const name = "vigil-node.service"
+	if _, err := os.Stat("/usr/lib/systemd/user/" + name); err == nil {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find this program: %w", err)
+	}
+	folder := filepath.Join(filepath.Dir(where.settings), "systemd", "user")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return fmt.Errorf("make %s: %w", folder, err)
+	}
+	// A path with a space or a percent sign means something else to systemd.
+	program := strings.NewReplacer("%", "%%", `\`, `\\`, `"`, `\"`).Replace(self)
+	unit := strings.Replace(packaging.LaptopUnit, "ExecStart="+binary, `ExecStart="`+program+`"`, 1)
+	if err := journal.WriteFile(filepath.Join(folder, name), []byte(unit), 0o600); err != nil {
+		return fmt.Errorf("install the unit of this laptop's node: %w", err)
+	}
 	return nil
 }
 

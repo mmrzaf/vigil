@@ -62,6 +62,9 @@ type Entry struct {
 	Prev Hash            `json:"prev"`
 	At   time.Time       `json:"at"`
 	Body json.RawMessage `json:"body"`
+	// Resumes is the writer's word that entries before this one may be lost,
+	// because its files were damaged. The chain begins anew here.
+	Resumes bool `json:"resumes,omitempty"`
 }
 
 // Signed is an entry as it is stored and sent: the exact bytes that were
@@ -138,7 +141,8 @@ type Head struct {
 }
 
 // Follow checks that an entry continues a journal and returns the new end. A
-// journal seen for the first time may start at any entry.
+// journal seen for the first time may start at any entry, and so may one whose
+// writer says that something was lost.
 func Follow(id identity.ID, head Head, s Signed) (Entry, Head, error) {
 	entry, err := Open(id, s)
 	if err != nil {
@@ -152,6 +156,8 @@ func Follow(id identity.ID, head Head, s Signed) (Entry, Head, error) {
 		return entry, head, ErrForked
 	case entry.Seq <= head.Seq:
 		return entry, head, ErrDuplicate
+	case entry.Seq > head.Seq+1 && entry.Resumes:
+		return entry, next, nil
 	case entry.Seq > head.Seq+1:
 		return entry, head, ErrGap
 	case entry.Prev != head.Hash:

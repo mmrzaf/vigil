@@ -225,7 +225,7 @@ func enroll(ctx context.Context, s streams, where place, settings config.Config,
 	fmt.Fprintln(s.out, "  a second login works")
 
 	code := newRecoveryCode()
-	if err := welcome(where, name, report, key, code); err != nil {
+	if err := welcome(ctx, where, name, report, key, code); err != nil {
 		return err
 	}
 	if err := addLinkHere(where, name, there.destination); err != nil {
@@ -254,8 +254,8 @@ func makeLinkKey(ctx context.Context, where place) (string, error) {
 }
 
 // welcome signs that a host belongs to the owner.
-func welcome(where place, name string, report Report, linkKey, code string) error {
-	p, err := takePen(where)
+func welcome(ctx context.Context, where place, name string, report Report, linkKey, code string) error {
+	p, err := takePen(ctx, where)
 	if err != nil {
 		return err
 	}
@@ -386,7 +386,7 @@ func runRemove(ctx context.Context, args []string, s streams) error {
 		fmt.Fprintf(s.out, "This forgets %s: its rules, the habits you allowed and the keys approved for it alone. Its history stays until it is too old.\nFirst, on the host: sudo vigil setup --remove\nThen: vigil remove %s --confirm\n", name, name)
 		return nil
 	}
-	if err := d.decide(answer.Answer{Kind: answer.RemoveHost, Host: name}); err != nil {
+	if err := d.decide(ctx, answer.Answer{Kind: answer.RemoveHost, Host: name}); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out, "%s is no longer one of your hosts. Take its [[link]] out of %s too.\n", name, filepath.Join(d.place.settings, "vigil.toml"))
@@ -434,7 +434,7 @@ func runConnect(ctx context.Context, args []string, s streams) error {
 	if err := targets[to].asRoot(ctx, s, fmt.Sprintf("sudo vigil setup --link '%s'", key)); err != nil {
 		return err
 	}
-	if err := d.decide(answer.Answer{Kind: answer.ApproveKey, Key: fingerprint, Name: "link from " + from, Role: answer.Link, Host: to}); err != nil {
+	if err := d.decide(ctx, answer.Answer{Kind: answer.ApproveKey, Key: fingerprint, Name: "link from " + from, Role: answer.Link, Host: to}); err != nil {
 		return err
 	}
 	if err := targets[from].asRoot(ctx, s, fmt.Sprintf("sudo vigil setup --dial '%s=%s'", to, destination)); err != nil {

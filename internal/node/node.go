@@ -103,7 +103,11 @@ const remembered = 30 * 24 * time.Hour
 
 // New prepares a node from what its store holds.
 func New(ctx context.Context, options Options) (*Node, error) {
-	writer, damage, err := journal.OpenWriter(filepath.Join(options.Folder, "journal"), options.Key)
+	own, err := options.Store.Head(ctx, identity.OfPrivate(options.Key))
+	if err != nil {
+		return nil, err
+	}
+	writer, damage, err := journal.OpenWriterAfter(filepath.Join(options.Folder, "journal"), options.Key, own.Seq)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"regexp"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/cilium/ebpf/btf"
+	"golang.org/x/sys/unix"
 )
 
 // The Go types are written by hand. These tests hold them to the C ones.
@@ -111,10 +113,7 @@ func TestConstantsMatchTheHeader(t *testing.T) {
 // Every field the programs read must exist in a real kernel. Loading them
 // needs root; resolving the fields does not.
 func TestEveryKernelFieldExists(t *testing.T) {
-	kernel, err := btf.LoadKernelSpec()
-	if err != nil {
-		t.Skipf("this kernel has no type information: %v", err)
-	}
+	kernel := runningKernel(t)
 	spec, err := loadSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -141,10 +140,7 @@ func TestEveryKernelFieldExists(t *testing.T) {
 }
 
 func TestAttachTargetsExist(t *testing.T) {
-	kernel, err := btf.LoadKernelSpec()
-	if err != nil {
-		t.Skipf("this kernel has no type information: %v", err)
-	}
+	kernel := runningKernel(t)
 	spec, err := loadSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -223,4 +219,26 @@ func TestStepCountCannotExceedTheChain(t *testing.T) {
 	if got := decodeSteps(make([]rawStep, steps), 1000); len(got) != steps {
 		t.Fatalf("decoded %d steps", len(got))
 	}
+}
+
+// runningKernel returns the types of this machine's kernel, if it is one that
+// Vigil runs on.
+func runningKernel(t *testing.T) *btf.Spec {
+	t.Helper()
+	var name unix.Utsname
+	if err := unix.Uname(&name); err != nil {
+		t.Fatal(err)
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(unix.ByteSliceToString(name.Release[:]), "%d.%d", &major, &minor); err != nil {
+		t.Fatal(err)
+	}
+	if major < 6 || major == 6 && minor < 12 {
+		t.Skipf("Vigil needs kernel 6.12, and this is %d.%d", major, minor)
+	}
+	spec, err := btf.LoadKernelSpec()
+	if err != nil {
+		t.Skipf("this kernel has no type information: %v", err)
+	}
+	return spec
 }

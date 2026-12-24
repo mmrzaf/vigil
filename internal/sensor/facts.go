@@ -19,6 +19,7 @@ import (
 
 // OnFact handles a report from the kernel.
 func (s *Sensor) OnFact(ctx context.Context, k kernel.Fact) {
+	s.noteSession(ctx, k)
 	f := fact.Fact{
 		Outcome: outcomes[k.Outcome], Rule: ruleNames[k.Rule], Author: s.authorOf(ctx, k.Author, k.GroupName), Steps: steps(k.Steps),
 	}

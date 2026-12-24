@@ -164,7 +164,7 @@ func readEnv(path string) (map[string]string, error) {
 
 var (
 	hostName    = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
-	destination = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:\[\]-]*$`)
+	destination = regexp.MustCompile(`^(?:ssh://)?[A-Za-z0-9_][A-Za-z0-9_.@:\[\]-]*$`)
 )
 
 func (c *Config) check() error {

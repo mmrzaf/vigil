@@ -46,7 +46,7 @@ func runProve(ctx context.Context, args []string, s streams) error {
 	if *accept {
 		return d.vouch(ctx, s.out, host)
 	}
-	number, err := d.decideNumbered(answer.Answer{Kind: answer.Prove, Host: host, Contents: *deep, Until: time.Now().Add(orderLasts)})
+	number, err := d.decideNumbered(ctx, answer.Answer{Kind: answer.Prove, Host: host, Contents: *deep, Until: time.Now().Add(orderLasts)})
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func (d *desk) vouch(ctx context.Context, out io.Writer, host string) error {
 	if len(answers) == 0 {
 		return errors.New("there is nothing to accept")
 	}
-	if err := d.decide(answers...); err != nil {
+	if err := d.decide(ctx, answers...); err != nil {
 		return err
 	}
 	files := 0

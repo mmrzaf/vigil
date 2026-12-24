@@ -230,8 +230,8 @@ func checkNode(ctx context.Context, onHost bool) []check {
 
 func checkHost(h view.HostStatus, now time.Time) check {
 	switch {
-	case h.Heard.Missing > 0:
-		return bad(h.Name, "on the host: journalctl -u vigil-sensor -u vigil-node", "says it wrote %d more entries than it shows", h.Heard.Missing)
+	case h.Heard.Missing:
+		return bad(h.Name, "on the host: journalctl -u vigil-sensor -u vigil-node", "says it wrote more than it shows")
 	case h.Silent:
 		fix := "on the host: sudo vigil doctor"
 		if h.Heard.Error != "" {

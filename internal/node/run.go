@@ -139,7 +139,7 @@ func (n *Node) noteStatus(ctx context.Context) error {
 				heard.Off = posted.Arrived.Sub(posted.Statement.At)
 			}
 			if stuck, behind := n.behind[name]; behind && n.Now().Sub(stuck.since) >= quietAfter {
-				heard.Missing = posted.Statement.Head.Seq - stuck.reached
+				heard.Missing = true
 			}
 		}
 		status.Hosts[name] = heard
@@ -440,8 +440,12 @@ func DialSSH(options ...string) func(context.Context, string) (io.ReadWriteClose
 		}, options...)
 		// Links come in on an account of their own, whoever the owner is
 		// there.
+		destination, isURL := strings.CutPrefix(destination, "ssh://")
 		if at := strings.LastIndexByte(destination, '@'); at >= 0 {
 			destination = destination[at+1:]
+		}
+		if isURL {
+			destination = "ssh://" + destination
 		}
 		command := exec.CommandContext(ctx, "ssh", append(args, "-l", "vigil", "--", destination, "vigil", "link")...)
 		command.WaitDelay = 5 * time.Second

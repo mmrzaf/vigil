@@ -398,6 +398,53 @@ func TestADamagedJournalGoesOnWhereCopiesExpectIt(t *testing.T) {
 	}
 }
 
+// What was lost was perhaps copied, and perhaps not. Either way a copy goes on,
+// and nothing that was signed before is signed again with other words.
+func TestACopyGoesOnAfterDamage(t *testing.T) {
+	t.Parallel()
+	folder, key := filepath.Join(t.TempDir(), "journal"), testKey(t)
+	w := open(t, folder, key)
+	first, err := w.Append(start, body(1), body(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// These never got to the copy.
+	if _, err := w.Append(start, body(3), body(4)); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, damage, err := OpenWriter(filepath.Join(t.TempDir(), "other"), key); err != nil || damage != nil {
+		t.Fatalf("a new journal is damaged: %v, %v", damage, err)
+	}
+
+	again, damage, err := OpenWriterAfter(folder, key, 4)
+	if err != nil || damage == nil {
+		t.Fatalf("damage is %v, %v", damage, err)
+	}
+	defer again.Close()
+	later, err := again.Append(start, body(5), body(6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var head Head
+	for _, signed := range append(first, later...) {
+		if _, head, err = Follow(idOf(key), head, signed); err != nil {
+			t.Fatalf("after entry %d: %v", head.Seq, err)
+		}
+	}
+	if head != again.Head() || head.Seq < 1<<30 {
+		t.Errorf("the copy ends at %d, the journal at %d", head.Seq, again.Head().Seq)
+	}
+	// Only the first one may leave something out.
+	entry, err := Open(idOf(key), later[1])
+	if err != nil || entry.Resumes {
+		t.Errorf("the second entry is %+v, %v", entry, err)
+	}
+}
+
 func TestLostEntriesAreNoticed(t *testing.T) {
 	t.Parallel()
 	folder, key := filepath.Join(t.TempDir(), "journal"), testKey(t)
@@ -414,7 +461,7 @@ func TestLostEntriesAreNoticed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer again.Close()
-	if damage == nil || again.Head().Seq != 2 {
+	if damage == nil || again.Head().Seq < 1<<30 {
 		t.Fatalf("damage %+v, ends at %d", damage, again.Head().Seq)
 	}
 }

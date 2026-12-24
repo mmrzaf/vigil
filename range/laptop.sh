@@ -25,8 +25,11 @@ fresh)
     mkdir -p "$home"
     cat >"$home/ssh_config" <<END
 Host web-1
-    HostName 127.0.0.1
     Port ${VIGIL_VM_PORT:-22722}
+Host db-1
+    Port ${VIGIL_SECOND_PORT:-22723}
+Host *
+    HostName 127.0.0.1
     User deploy
     IdentityFile $lab/key
     IdentitiesOnly yes

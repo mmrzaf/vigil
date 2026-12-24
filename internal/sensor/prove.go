@@ -2,6 +2,7 @@ package sensor
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"path/filepath"
 	"slices"
@@ -86,6 +87,11 @@ func lookAtRunning(host scan.Host, places map[string]place, proof *fact.Proof) e
 			f.Doubt = fact.NoPackage
 		default:
 			continue
+		}
+		if f.Doubt != fact.Replaced {
+			// Read through the process, so that it is the program that runs,
+			// wherever it lies and even if its file is gone.
+			f.Digest, _ = host.Digest(fmt.Sprintf("/proc/%d/exe", r.PID))
 		}
 		if !slices.Contains(found, f) {
 			found = append(found, f)

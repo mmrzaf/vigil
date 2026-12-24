@@ -42,6 +42,8 @@ type Writer struct {
 	size    int64
 	broken  error
 	damage  *Damage
+	// resumes is set until the first entry after damage is written.
+	resumes bool
 	// rights are the folder's owner and mode.
 	rights fs.FileInfo
 }
@@ -55,9 +57,16 @@ type Damage struct {
 
 // OpenWriter opens or starts a journal. An entry that was only half written
 // when the power went is removed: nobody was told it existed. Any other damage
-// moves the files aside, and the journal goes on from its last known end, so
-// that copies elsewhere still fit.
+// moves the files aside, and the journal goes on with a number that no copy
+// can have yet.
 func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error) {
+	return OpenWriterAfter(folder, key, 0)
+}
+
+// OpenWriterAfter is OpenWriter for somebody who knows from elsewhere how far
+// the journal went. One that ends before that was cut or put back from an
+// older copy.
+func OpenWriterAfter(folder string, key ed25519.PrivateKey, seq uint64) (*Writer, *Damage, error) {
 	if err := os.MkdirAll(folder, folderMode); err != nil {
 		return nil, nil, fmt.Errorf("create the journal folder: %w", err)
 	}
@@ -71,8 +80,8 @@ func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error)
 		return nil, nil, err
 	}
 	head, cause := w.recover()
-	if cause == nil && head.Seq < known.Seq {
-		cause = fmt.Errorf("entries %d to %d are gone", head.Seq+1, known.Seq)
+	if end := max(known.Seq, seq); cause == nil && head.Seq < end {
+		cause = fmt.Errorf("entries %d to %d are gone", head.Seq+1, end)
 	}
 	var damage *Damage
 	if cause != nil {
@@ -87,6 +96,10 @@ func OpenWriter(folder string, key ed25519.PrivateKey) (*Writer, *Damage, error)
 		if known.Seq > head.Seq {
 			head = known
 		}
+		// What the files say about their end may be wrong as well. A journal
+		// has far fewer entries than seconds have passed since 1970.
+		head.Seq = max(head.Seq, uint64(time.Now().Unix()))
+		w.resumes = true
 	}
 	w.head = head
 	segments, err := listSegments(folder)
@@ -165,7 +178,8 @@ func (w *Writer) putBack() error {
 			return fmt.Errorf("write the entries again: %w", err)
 		}
 	} else {
-		name = segmentName(w.head.Seq + 1)
+		// Whoever copies it may not have got as far as this.
+		name, w.resumes = segmentName(w.head.Seq+1), true
 	}
 	w.damage = &Damage{Moved: moved, Cause: errors.New("the newest entries were replaced while they were in use")}
 	return w.openSegment(filepath.Base(name))
@@ -294,7 +308,7 @@ func (w *Writer) Append(at time.Time, bodies ...json.RawMessage) ([]Signed, erro
 		head   = w.head
 	)
 	for _, body := range bodies {
-		payload, err := json.Marshal(Entry{Seq: head.Seq + 1, Prev: head.Hash, At: at.UTC(), Body: body})
+		payload, err := json.Marshal(Entry{Seq: head.Seq + 1, Prev: head.Hash, At: at.UTC(), Body: body, Resumes: w.resumes && len(signed) == 0})
 		if err != nil {
 			return nil, fmt.Errorf("encode an entry: %w", err)
 		}
@@ -316,7 +330,7 @@ func (w *Writer) Append(at time.Time, bodies ...json.RawMessage) ([]Signed, erro
 		return nil, w.broken
 	}
 	w.size += int64(batch.Len())
-	w.head = head
+	w.head, w.resumes = head, false
 	return signed, w.publish()
 }
 

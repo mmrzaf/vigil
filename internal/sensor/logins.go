@@ -62,6 +62,8 @@ func (s *Sensor) Arrive(ctx context.Context, a Arrival) error {
 		return err
 	}
 	method, key := sshd.Methods(a.Auth)
+	// Its session is made a moment from now.
+	s.due["logins"] = s.Now().Add(300 * time.Millisecond)
 	_, err = s.admit(leader, fact.Login{User: a.User, Address: a.Address, Method: method, Key: key}, nil)
 	return err
 }
@@ -259,12 +261,31 @@ func (s *Sensor) findGroup(origin uint64, l *login) {
 		return
 	}
 	for id, r := range s.running {
-		if r.group.Path != name || r.group.Kind != groups.Session {
-			continue
+		if r.group.Path == name && r.group.Kind == groups.Session {
+			s.setGroup(origin, l, id, name)
 		}
-		l.Group, l.Path = id, name
-		s.dirty = true
-		s.try("note a session's group", s.Kernel.SetLogin(id, kernelAuthor(l.Author.Kind, origin, false)))
+	}
+}
+
+func (s *Sensor) setGroup(origin uint64, l *login, id uint64, name string) {
+	l.Group, l.Path = id, name
+	s.dirty = true
+	s.try("note a session's group", s.Kernel.SetLogin(id, kernelAuthor(l.Author.Kind, origin, false)))
+}
+
+// noteSession learns a login's session from what it does. One that starts
+// something and leaves at once is gone before anybody looks for it, and what
+// it started goes on.
+func (s *Sensor) noteSession(ctx context.Context, k kernel.Fact) {
+	l := s.state.Logins[k.Author.Origin]
+	if l == nil || l.Group != 0 || groups.Gone(k.GroupName).Kind != groups.Session {
+		return
+	}
+	if s.running[k.Group] == nil {
+		s.try("look at the control groups", s.refreshGroups(ctx))
+	}
+	if r := s.running[k.Group]; r != nil && r.group.Kind == groups.Session {
+		s.setGroup(k.Author.Origin, l, k.Group, r.group.Path)
 	}
 }
 

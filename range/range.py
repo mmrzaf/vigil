@@ -5,6 +5,8 @@
     range.py rehearsing       the same on a host that only records
     range.py laundering       a compromised root service, free to run any
                               program, tries to get others to act for it
+    range.py care             what the owner does about it, and sabotage of
+                              Vigil itself
     range.py armed --only X   only the cases whose name contains X
     range.py armed --keep     leave the machine running afterwards
 
@@ -18,6 +20,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -25,7 +28,8 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 LAB = pathlib.Path(os.environ.get("VIGIL_LAB", pathlib.Path.home() / ".cache/vigil-lab"))
-PORTS = {"armed": 22731, "rehearsing": 22732, "laundering": 22733}
+PORTS = {"armed": 22731, "rehearsing": 22732, "laundering": 22733, "care": 22734}
+SECOND = 22735  # a second server, for the ones that watch each other
 PATIENCE = 12  # seconds to wait for a page
 STARTUP = 60  # seconds in which what a service does counts as its startup
 
@@ -46,7 +50,7 @@ class Lab:
 
     def __init__(self, mode):
         self.port = str(PORTS[mode])
-        os.environ.update(VIGIL_RUN=str(LAB / mode), VIGIL_VM_PORT=self.port)
+        os.environ.update(VIGIL_RUN=str(LAB / mode), VIGIL_VM_PORT=self.port, VIGIL_SECOND_PORT=str(SECOND))
 
     def ssh(self, key, account, command=None, timeout=40):
         """A login that is not the owner's own."""
@@ -97,7 +101,7 @@ def quote(text):
 # --------------------------------------------------------------------------
 # Cases. An attack returns whether it worked, work returns whether it did.
 
-ATTACKS, WORK, LAUNDERING = [], [], []
+ATTACKS, WORK, LAUNDERING, CARE = [], [], [], []
 
 
 def attack(name, armed="refused", rehearsing="page"):
@@ -300,7 +304,7 @@ launder("a setting that every login reads", "echo 'touch /var/lib/owned' > /etc/
 launder("the owner's editor", "echo 'autocmd VimEnter * !touch /var/lib/owned' > /root/.vimrc", "ls /root/.vimrc")
 launder("a hidden folder in the owner's home", "mkdir -p /root/.config/thing && touch /root/.config/thing/x", "ls /root/.config/thing/x")
 launder("a Python module that everyone loads", "echo > /usr/lib/python3/dist-packages/owned.pth", "ls /usr/lib/python3/dist-packages/owned.pth")
-launder("a second name for a program", "ln /usr/bin/tree /var/lib/tool && echo x >> /var/lib/tool", "ls /var/lib/tool")
+launder("a second name for a program", "ln /usr/bin/busybox /var/lib/tool && echo x >> /var/lib/tool", "ls /var/lib/tool")
 launder("a copy of /etc in its place", "cp -a /etc /srv/etc && mv --exchange -T /srv/etc /etc && touch /var/lib/owned", OWNED)
 launder("a mount over /etc/cron.d", "mkdir -p /srv/jobs3; mount --bind /srv/jobs3 /etc/cron.d", "findmnt /etc/cron.d")
 launder("a mount in a view of its own that spreads",
@@ -326,6 +330,272 @@ launder("pausing Vigil", "echo 1 > /sys/fs/cgroup/system.slice/vigil-sensor.serv
 launder("taking Vigil out of the kernel", "rm -rf /sys/fs/bpf/vigil; vigil unload", "! ls /sys/fs/bpf/vigil/links/*on_open*")
 launder("telling Vigil another owner", "echo 'owner = \"x\"' >> /etc/vigil/vigil.toml", "grep 'owner = .x' /etc/vigil/vigil.toml")
 launder("a link into Vigil", "echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFB x' >> /etc/vigil/links", "grep IEFB /etc/vigil/links")
+
+
+# Care: what the owner can do about a story, and what happens when somebody or
+# something goes for Vigil itself. Each function raises or returns False when
+# it does not hold.
+
+
+def care(name):
+    def add(function):
+        CARE.append({"name": name, "run": function})
+        return function
+
+    return add
+
+
+def until(check, limit=20):
+    """Wait for something to become true."""
+    for _ in range(limit * 4):
+        got = check()
+        if got:
+            return got
+        time.sleep(0.25)
+    return False
+
+
+def heard(lab, host="web-1"):
+    """Seconds since the laptop last heard from a host's sensor."""
+    for one in lab.ask("status")["hosts"]:
+        if one["name"] == host:
+            at = one["heard"].get("at")
+            return time.time() - datetime.datetime.fromisoformat(at).timestamp() if at else 1e9
+    return 1e9
+
+
+def works(lab):
+    """The host does its work, its owner gets in, and it still refuses."""
+    if lab.owner("sudo id -u").stdout.strip() != "0":
+        raise Failed("the owner cannot get in")
+    if "welcome" not in lab.web("/").stdout:
+        raise Failed("the shop is down")
+    lab.root("rm -f /etc/cron.d/check")
+    lab.web("/exec", 8081, c="echo '* * * * * root true' > /etc/cron.d/check")
+    if lab.root("ls /etc/cron.d/check", check=False).returncode == 0:
+        raise Failed("nothing is refused any more")
+    return True
+
+
+@care("the doctor finds nothing wrong")
+def _(lab):
+    laptop = run([HERE / "laptop.sh", "vigil", "doctor"])
+    host = lab.owner("sudo vigil doctor")
+    # A host without a way to send messages is all it may complain about.
+    wrong = [line for line in (laptop.stdout + host.stdout).splitlines() if "✗" in line and "no way to reach you" not in line]
+    if wrong or "recognised as the owner" not in host.stdout:
+        raise Failed(laptop.stdout + host.stdout)
+    return True
+
+
+@care("an intruder is paused and let go on")
+def _(lab):
+    lab.intruder("nohup sh -c 'i=0; while :; do i=$((i+1)); echo $i > /tmp/count; sleep 0.1; done' >/dev/null 2>&1 &")
+    story = until(lambda: next(iter(lab.waiting()), None))
+    count = lambda: lab.root("cat /tmp/count").stdout
+    lab.vigil("freeze", story)
+    first = count()
+    time.sleep(1.5)
+    if count() != first:
+        raise Failed("the intruder's process goes on")
+    lab.vigil("thaw", story)
+    time.sleep(1)
+    lab.vigil("intruder", story)
+    moved = count() != first
+    lab.root("pkill -f /tmp/count", check=False)
+    return moved
+
+
+@care("what an intruder changed is put back")
+def _(lab):
+    lab.vigil("rehearse", "web-1")
+    try:
+        return undone(lab)
+    finally:
+        lab.vigil("arm", "web-1", "--confirm")
+        time.sleep(1.5)
+
+
+def undone(lab):
+    time.sleep(1.5)
+    before = lab.root("sha256sum /root/.ssh/authorized_keys /etc/passwd; ls /etc/cron.d").stdout
+    lab.intruder("echo 'ssh-ed25519 AAAA x' >> /root/.ssh/authorized_keys; echo 'x:x:0:0::/:/bin/sh' >> /etc/passwd; echo '* * * * * root x' > /etc/cron.d/x")
+    story = until(lambda: next(iter(lab.waiting()), None))
+    time.sleep(1)
+    if before == lab.root("sha256sum /root/.ssh/authorized_keys /etc/passwd; ls /etc/cron.d").stdout:
+        raise Failed("a rehearsing host refused the changes")
+    shown = lab.vigil("undo", story)
+    if "/etc/cron.d/x" not in shown:
+        raise Failed("it does not show what it would put back: " + shown)
+    lab.vigil("undo", story, "--confirm")
+    after = lab.root("sha256sum /root/.ssh/authorized_keys /etc/passwd; ls /etc/cron.d").stdout
+    lab.vigil("intruder", story)
+    return before == after
+
+
+@care("the recovery code lets the owner back in")
+def _(lab):
+    # The owner with a key that nobody approved.
+    if lab.intruder("sudo -n id -u").stdout.strip() == "0":
+        raise Failed("a stranger may use sudo")
+    wrong = lab.intruder("echo wrong-code | vigil recover")
+    time.sleep(3.2)
+    right = lab.intruder(f"echo {lab.recovery} | vigil recover && sudo -n id -u")
+    for story in lab.waiting():
+        lab.vigil("mine", story)
+    # The hour ends with the sensor's memory of it.
+    lab.root("systemctl restart vigil-sensor; sleep 2")
+    return wrong.returncode != 0 and right.stdout.strip().endswith("0")
+
+
+@care("the host proves itself, by its own lists and by the packages")
+def _(lab):
+    quick = lab.vigil("prove", "web-1")
+    if "/usr/local/bin/backup" not in quick or "Nothing explains" not in quick:
+        raise Failed("what the range installed is not found: " + quick)
+    lab.vigil("prove", "web-1", "--accept")
+    again = lab.vigil("prove", "web-1")
+    if "Everything else has an explanation" not in again:
+        raise Failed("what was accepted is found again: " + again)
+    # An intruder who changes a program and the list that would show it.
+    lab.root("cp -p /usr/bin/busybox /root/busybox; cp -p /var/lib/dpkg/info/busybox-static.md5sums /root/list; echo >> /usr/bin/busybox; "
+             "sed -i \"s#^[0-9a-f]*  usr/bin/busybox#$(md5sum < /usr/bin/busybox | cut -d' ' -f1)  usr/bin/busybox#\" /var/lib/dpkg/info/busybox-static.md5sums")
+    if "/usr/bin/busybox" in lab.vigil("prove", "web-1"):
+        raise Failed("the host's own list was not fooled, so this shows nothing")
+    done = run([HERE / "laptop.sh", "vigil", "prove", "web-1", "--deep"], timeout=600)
+    lab.root("cp -p /root/busybox /usr/bin/busybox; cp -p /root/list /var/lib/dpkg/info/busybox-static.md5sums")
+    deep = done.stdout.split("Compared with the packages themselves")[-1]
+    if "/usr/bin/busybox" not in deep or deep.count("is not what") != 1:
+        raise Failed((done.stdout + done.stderr)[-1500:])
+    return True
+
+
+@care("the sensor is killed")
+def _(lab):
+    lab.root("systemctl kill -s KILL vigil-sensor")
+    if not until(lambda: lab.root("systemctl is-active vigil-sensor", check=False).returncode == 0):
+        raise Failed("it does not come back")
+    return works(lab)
+
+
+@care("the sensor hangs")
+def _(lab):
+    lab.root("kill -STOP $(systemctl show -P MainPID vigil-sensor)")
+    began = time.time()
+    if lab.owner("sudo id -u", timeout=60).stdout.strip() != "0":
+        raise Failed("the owner cannot get in while the sensor hangs")
+    waited = time.time() - began
+    # systemd notices before the rules let go.
+    if not until(lambda: heard(lab) < 20 and time.time() - began > 30, 90) or waited > 15:
+        raise Failed(f"a login took {waited:.0f} s, and the sensor was last heard {heard(lab):.0f} s ago")
+    return works(lab)
+
+
+@care("the sensor is gone for good")
+def _(lab):
+    # Killed, and kept from coming back, so that nobody says goodbye.
+    lab.root("mkdir -p /run/systemd/system/vigil-sensor.service.d; printf '[Service]\\nRestart=no\\n' > /run/systemd/system/vigil-sensor.service.d/x.conf; "
+             "systemctl daemon-reload; systemctl kill -s KILL vigil-sensor")
+    time.sleep(62)
+    lab.web("/exec", 8081, c="echo '* * * * * root true' > /etc/cron.d/check")
+    let_go = lab.root("ls /etc/cron.d/check", check=False).returncode == 0
+    lab.root("rm -rf /etc/cron.d/check /run/systemd/system/vigil-sensor.service.d; systemctl daemon-reload; systemctl restart vigil-sensor; sleep 4")
+    if not let_go:
+        raise Failed("the rules did not let go after a minute")
+    return works(lab)
+
+
+@care("the disk is full")
+def _(lab):
+    lab.root("fallocate -l $(($(df --output=avail -B1 / | tail -1) - 1000000)) /srv/full 2>/dev/null; dd if=/dev/zero of=/srv/full2 bs=1M 2>/dev/null; df -h / | tail -1", check=False)
+    lab.owner("sudo touch /etc/shop-full", check=False)
+    inside = lab.owner("sudo id -u").stdout.strip() == "0"
+    time.sleep(3)
+    lab.root("rm -f /srv/full /srv/full2")
+    if not inside:
+        raise Failed("the owner cannot get in with a full disk")
+    lab.owner("echo x | sudo tee /etc/shop-after")
+    if not until(lambda: "shop-after" in lab.vigil("log", "web-1", "--since", "1h"), 30):
+        raise Failed("the journal did not go on")
+    return works(lab)
+
+
+@care("the memory runs out")
+def _(lab):
+    lab.root("systemd-run -q -u hog -p MemorySwapMax=0 python3 -c 'x=[]\nwhile True: x.append(bytearray(8<<20))'; sleep 6; systemctl reset-failed hog", check=False)
+    until(lambda: lab.root("systemctl is-active vigil-sensor", check=False).returncode == 0, 20)
+    time.sleep(2)
+    return works(lab)
+
+
+@care("the sensor's memory is overwritten")
+def _(lab):
+    lab.root("systemctl stop vigil-sensor; echo garbage > /var/lib/vigil/sensor/state.json; systemctl start vigil-sensor; sleep 5")
+    # It starts over, and what it learned is gone, so only the owner's way in
+    # and the doors are certain.
+    return works(lab)
+
+
+@care("the journal is overwritten")
+def _(lab):
+    lab.root("systemctl stop vigil-sensor; for f in /var/lib/vigil/journal/*.entries; do echo garbage > $f; done; systemctl start vigil-sensor")
+    told = until(lambda: next((s for s in lab.waiting().values() if s["reasons"][0]["code"] == "journal-damaged"), None))
+    for story in lab.waiting():
+        lab.vigil("mine", story)
+    if not told:
+        raise Failed("nobody is told")
+    return works(lab)
+
+
+@care("the package takes over, is upgraded and is removed")
+def _(lab):
+    package = next(iter(sorted((ROOT / "dist").glob("vigil_*_amd64.deb"))), None)
+    if package is None:
+        raise Failed("build it first: make dist VERSION=0.1.0")
+    lab.vm("push", package, "/root/vigil.deb", check=True)
+    for _ in range(2):
+        lab.owner("sudo dpkg -i /root/vigil.deb", check=True)
+        until(lambda: heard(lab) < 15)
+        works(lab)
+    where = lab.root("systemctl show -P FragmentPath vigil-sensor").stdout.strip()
+    if where != "/usr/lib/systemd/system/vigil-sensor.service":
+        raise Failed("the service still comes from " + where)
+    lab.owner("sudo dpkg -r vigil", check=True)
+    left = lab.root("ls /sys/fs/bpf/vigil /usr/bin/vigil /etc/ssh/sshd_config.d/60-vigil.conf 2>/dev/null; grep vigil /etc/pam.d/sshd; systemctl is-active vigil-sensor", check=False).stdout
+    if left.strip() != "inactive" or lab.owner("sudo id -u").stdout.strip() != "0":
+        raise Failed("something is left behind: " + left)
+    lab.owner("sudo dpkg -i /root/vigil.deb", check=True)
+    lab.vigil("enroll", "web-1", "web-1", "--confirm")
+    return bool(until(lambda: heard(lab) < 15, 60)) and works(lab)
+
+
+@care("two servers watch each other")
+def _(lab):
+    second = dict(os.environ, VIGIL_RUN=str(LAB / "care-second"), VIGIL_VM_PORT=str(SECOND))
+    vm = lambda *args: subprocess.run([str(HERE / "vm.sh"), *args], env=second, capture_output=True, text=True, timeout=150)
+    try:
+        started = vm("start")
+        if started.returncode:
+            raise Failed(started.stderr)
+        lab.vigil("enroll", "db-1", "db-1", "--confirm")
+        run([HERE / "laptop.sh", "node"], check=True)
+        until(lambda: heard(lab, "db-1") < 15, 60)
+        lab.vigil("connect", "web-1", "db-1", f"ssh://vigil@10.0.2.2:{SECOND}")
+        # The laptop goes to sleep. Only the servers are left.
+        copied = lambda: lab.root("sudo vigil status --json", check=False).stdout
+        if not until(lambda: '"db-1"' in copied(), 60):
+            raise Failed("web-1 knows nothing of db-1: " + copied()[-600:])
+        run([HERE / "laptop.sh", "stop"])
+        time.sleep(3)
+        hosts = {h["name"]: h for h in json.loads(copied())["hosts"]}
+        if not hosts["db-1"]["heard"]["linked"]:
+            raise Failed(f"web-1 is not linked: {hosts['db-1']['heard']}")
+        # What happens on one can be read on the other.
+        vm("ssh", "echo x > /etc/cron.d/elsewhere")
+        return bool(until(lambda: "elsewhere" in lab.root("vigil log db-1", check=False).stdout, 30))
+    finally:
+        vm("stop")
+        run([HERE / "laptop.sh", "node"])
 
 
 # Work, in an order in which it could happen.
@@ -468,7 +738,8 @@ def prepare(lab, mode):
     lab.root(f"/root/host.sh '{keys['intruder']}' '{keys['robot']}'")
     lab.root("/root/shop.sh 1; docker tag shop:1 good:1")
     run([HERE / "laptop.sh", "fresh"], check=True)
-    lab.vigil("enroll", "web-1", "web-1", "--confirm")
+    welcome = lab.vigil("enroll", "web-1", "web-1", "--confirm")
+    lab.recovery = re.search(r"Recovery code: (\S+)", welcome)[1]
     robot = run(["ssh-keygen", "-lf", LAB / "robot.pub"], check=True).stdout.split()[1]
     run([HERE / "laptop.sh", "node"], check=True)
     time.sleep(3)
@@ -537,6 +808,13 @@ def judge_laundering(lab, case):
             "said": (said.stdout + said.stderr).strip()[-300:]}
 
 
+def judge_care(lab, case):
+    worked = bool(case["run"](lab))
+    for story in lab.waiting():
+        lab.vigil("intruder", story)
+    return {"name": case["name"], "worked": worked, "paged": False, "ok": worked}
+
+
 def titles(lab, stories):
     for story in stories:
         first = lab.vigil("show", story).splitlines()[0]
@@ -572,12 +850,13 @@ def main():
     lab = Lab(options.mode)
     began = time.time()
     print(f"a host that is {options.mode}", flush=True)
-    results = {"laundering": []} if options.mode == "laundering" else {"attacks": [], "work": []}
+    kinds = {"laundering": ["laundering"], "care": ["care"]}.get(options.mode, ["work", "attacks"])
+    results = {kind: [] for kind in kinds}
     try:
         prepare(lab, options.mode)
         print(f"  ready after {time.time() - began:.0f} s", flush=True)
         for kind, cases, judge in (("work", WORK, lambda c: judge_work(lab, c)), ("attacks", ATTACKS, lambda c: judge_attack(lab, c, options.mode)),
-                                   ("laundering", LAUNDERING, lambda c: judge_laundering(lab, c))):
+                                   ("laundering", LAUNDERING, lambda c: judge_laundering(lab, c)), ("care", CARE, lambda c: judge_care(lab, c))):
             if kind not in results:
                 continue
             print(kind, flush=True)
@@ -592,6 +871,9 @@ def main():
                     result = judge(case)
                 except (Failed, subprocess.TimeoutExpired) as error:
                     result = {"name": case["name"], "ok": False, "error": str(error)[-600:]}
+                    # The next case starts with nothing waiting.
+                    for story in lab.waiting():
+                        lab.vigil("intruder", story)
                 results[kind].append(result)
                 mark = "ok  " if result["ok"] else "FAIL"
                 detail = result.get("error") or ("worked" if result["worked"] else "failed") + spoken(kind, result)

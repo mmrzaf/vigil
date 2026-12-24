@@ -216,7 +216,7 @@ func pulse(status view.Status) Pulse {
 	waiting, silent, armed := 0, []string{}, 0
 	for _, h := range status.Hosts {
 		waiting += len(h.Waiting)
-		if h.Silent || h.Heard.Missing > 0 {
+		if h.Silent || h.Heard.Missing {
 			silent = append(silent, h.Name)
 		}
 		if isArmed(h.Rules) {
@@ -295,8 +295,8 @@ func (s *Server) lane(ctx context.Context, v *view.View, q question, h view.Host
 		}
 	}
 	switch {
-	case h.Heard.Missing > 0:
-		lane.Level, lane.Note = "page", fmt.Sprintf("says it wrote %d more entries than it shows", h.Heard.Missing)
+	case h.Heard.Missing:
+		lane.Level, lane.Note = "page", "says it wrote more than it shows"
 	case h.Silent:
 		lane.Level, lane.Heard = "page", "silent, last heard "+ago(h.Heard.At, now)
 	case len(h.Waiting) > 0:

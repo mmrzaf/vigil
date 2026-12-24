@@ -167,20 +167,21 @@ func New(cfg Config) (*Sensor, error) {
 	if err != nil {
 		return nil, err
 	}
-	writer, damage, err := journal.OpenWriter(cfg.JournalFolder, cfg.Key)
+	var before state
+	if _, err := kept.Load(stateName, &before); err != nil {
+		// Without it the sensor starts over, which is loud and safe.
+		cfg.Log.Error("the sensor's state cannot be read; starting over", "error", err)
+		before = state{}
+	}
+	writer, damage, err := journal.OpenWriterAfter(cfg.JournalFolder, cfg.Key, before.Seq)
 	if err != nil {
 		return nil, err
 	}
 	s := &Sensor{
-		Config: cfg, journal: writer, store: kept, book: answer.NewBook(), requests: make(chan func(), 64),
+		Config: cfg, state: before, journal: writer, store: kept, book: answer.NewBook(), requests: make(chan func(), 64),
 		running: map[uint64]*running{}, touched: map[string]*touch{}, suspects: map[string]time.Time{},
 		listens: map[uint16]listen{}, recent: map[string]*repeat{}, skipped: map[uint64]uint64{}, due: map[string]time.Time{},
 		missed: map[string]fact.Author{},
-	}
-	if _, err := kept.Load(stateName, &s.state); err != nil {
-		// Without it the sensor starts over, which is loud and safe.
-		cfg.Log.Error("the sensor's state cannot be read; starting over", "error", err)
-		s.state = state{}
 	}
 	s.state.fill()
 	if damage != nil {

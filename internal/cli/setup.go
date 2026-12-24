@@ -155,12 +155,15 @@ func installSelf() error {
 	return nil
 }
 
+// setupNote marks units that a package may replace when it is installed later.
+const setupNote = "# Written by vigil setup. The package brings its own and takes this one away.\n"
+
 func installUnits(ctx context.Context, say func(string, ...any)) error {
 	for name, content := range map[string]string{"vigil-sensor.service": packaging.SensorUnit, "vigil-node.service": packaging.NodeUnit} {
 		if _, err := os.Stat("/usr/lib/systemd/system/" + name); err == nil {
 			continue
 		}
-		if err := journal.WriteFile("/etc/systemd/system/"+name, []byte(content), 0o644); err != nil {
+		if err := journal.WriteFile("/etc/systemd/system/"+name, []byte(setupNote+content), 0o644); err != nil {
 			return fmt.Errorf("install a unit: %w", err)
 		}
 	}

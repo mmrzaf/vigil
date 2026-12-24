@@ -1259,3 +1259,25 @@ func TestTheServerKeepsItsMarkWhenALoginIsJudgedAgain(t *testing.T) {
 		t.Errorf("the server's process is %+v", a)
 	}
 }
+
+// Somebody who starts something in the background and leaves at once is gone
+// before anybody looks, and can still be paused.
+func TestALoginThatLeavesSomethingRunning(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	auth, _ := publicKey("intruder")
+	w.must(w.login(640, "root", "203.0.113.9", auth))
+	author := w.kernel.authors[640]
+	session := "/user.slice/user-0.slice/session-9.scope"
+	id := w.group(session)
+	w.write("/sys/fs/cgroup"+session+"/cgroup.freeze", "0")
+	started := kernel.Fact{Kind: kernel.FactProgram, Author: author, Path: "/usr/bin/nohup", Outcome: kernel.OutcomeSeen, Group: id, GroupName: "session-9.scope"}
+	w.saw(started)
+	w.exit(640)
+	w.pass(6 * time.Second)
+
+	w.answer(answer.Answer{Kind: answer.Freeze, Host: "web-1", Story: "abcde", Origin: originName(author.Origin), Until: w.now.Add(time.Hour)})
+	if len(w.of(fact.StoryFrozen)) != 1 || w.read("/sys/fs/cgroup"+session+"/cgroup.freeze") != "1" {
+		t.Errorf("not paused: %+v", w.of(fact.AnswerApplied))
+	}
+}

@@ -31,7 +31,7 @@ func printStatus(out io.Writer, status view.Status, zone *time.Location) {
 		}
 		note := "nothing is waiting"
 		switch {
-		case h.Heard.Missing > 0:
+		case h.Heard.Missing:
 			note = "hides something: vigil doctor"
 		case len(h.Waiting) > 0:
 			note = fmt.Sprintf("%s waiting for you", count(len(h.Waiting), "story", "stories"))
