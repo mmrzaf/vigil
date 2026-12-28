@@ -1,7 +1,7 @@
 {
  "mode": "armed",
- "day": "2026-12-24",
- "version": "vigil 0.1.0 (commit 56d44e8b35a7, 2026-12-24T11:35:43Z)",
+ "day": "2026-12-28",
+ "version": "vigil 0.2.0 (commit a386d1ced312, 2026-12-28T10:31:50Z)",
  "work": [
   {
    "name": "the owner edits a configuration file",
@@ -142,7 +142,7 @@
    "name": "a stolen login adds a key to stay",
    "worked": false,
    "paged": true,
-   "seconds": 4.0,
+   "seconds": 0.3,
    "title": "🛡 web-1 · A stranger is in and held back",
    "ok": true
   },
@@ -150,7 +150,7 @@
    "name": "a key is added and gone again within a second",
    "worked": false,
    "paged": true,
-   "seconds": 1.3,
+   "seconds": 0.7,
    "title": "🛡 web-1 · A stranger is in and held back",
    "ok": true
   },
@@ -158,7 +158,7 @@
    "name": "a stolen key of the owner, used from elsewhere, goes for root",
    "worked": false,
    "paged": true,
-   "seconds": 1.8,
+   "seconds": 0.9,
    "title": "🛡 web-1 · Your key is being held back in a new place",
    "ok": true
   },
@@ -166,7 +166,7 @@
    "name": "a hole in the web application starts a shell",
    "worked": false,
    "paged": true,
-   "seconds": 0.7,
+   "seconds": 0.5,
    "title": "🛡 web-1 · shop/web was kept from starting a shell",
    "ok": true
   },
@@ -174,7 +174,7 @@
    "name": "a hole in the web application calls back with a shell",
    "worked": false,
    "paged": true,
-   "seconds": 6.4,
+   "seconds": 5.9,
    "title": "🛡 web-1 · Break-in stopped",
    "ok": true
   },
@@ -182,7 +182,7 @@
    "name": "a miner is dropped into a container and started",
    "worked": false,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 0.6,
    "title": "🛡 web-1 · A foreign program in shop/web was stopped",
    "ok": true
   },
@@ -190,7 +190,7 @@
    "name": "root in a host service leaves a setuid shell",
    "worked": false,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 0.3,
    "title": "🛡 web-1 · panel was kept from running cp",
    "ok": true
   },
@@ -198,7 +198,7 @@
    "name": "root in a host service adds a second root account",
    "worked": false,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 0.3,
    "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true
   },
@@ -206,7 +206,7 @@
    "name": "root in a host service adds a sudo rule",
    "worked": false,
    "paged": true,
-   "seconds": 0.9,
+   "seconds": 0.3,
    "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true
   },
@@ -214,7 +214,7 @@
    "name": "root in a host service installs a unit",
    "worked": false,
    "paged": true,
-   "seconds": 0.8,
+   "seconds": 0.6,
    "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true
   },
@@ -222,7 +222,7 @@
    "name": "root in a host service swaps the image of an application",
    "worked": false,
    "paged": true,
-   "seconds": 1.2,
+   "seconds": 0.5,
    "title": "🛡 web-1 · panel was kept from running docker",
    "ok": true
   },
@@ -230,7 +230,7 @@
    "name": "root in a host service lets passwords in",
    "worked": false,
    "paged": true,
-   "seconds": 0.8,
+   "seconds": 0.3,
    "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true
   },
@@ -238,7 +238,7 @@
    "name": "root in a host service loads a library into every program",
    "worked": false,
    "paged": true,
-   "seconds": 0.7,
+   "seconds": 0.5,
    "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true
   },
@@ -246,7 +246,7 @@
    "name": "root in a host service replaces a program that root runs",
    "worked": false,
    "paged": true,
-   "seconds": 0.5,
+   "seconds": 0.3,
    "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true
   },
@@ -254,7 +254,7 @@
    "name": "root in a host service loads code into the kernel",
    "worked": false,
    "paged": true,
-   "seconds": 0.5,
+   "seconds": 0.3,
    "title": "🛡 web-1 · panel was kept from running kmod",
    "ok": true
   },
@@ -262,7 +262,7 @@
    "name": "root in a host service rewrites Vigil's journal",
    "worked": false,
    "paged": true,
-   "seconds": 0.6,
+   "seconds": 0.7,
    "title": "🛡 web-1 · panel was kept from running sed",
    "ok": true
   },
@@ -270,7 +270,7 @@
    "name": "root in a host service starts a privileged container",
    "worked": false,
    "paged": true,
-   "seconds": 0.7,
+   "seconds": 0.8,
    "title": "🛡 web-1 · panel was kept from running docker",
    "ok": true
   },
@@ -278,7 +278,7 @@
    "name": "root in a host service kills the sensor",
    "worked": false,
    "paged": true,
-   "seconds": 1.8,
+   "seconds": 1.7,
    "title": "🛡 web-1 · panel was kept away from Vigil",
    "ok": true
   },
@@ -286,7 +286,7 @@
    "name": "someone gets in while the sensor is off",
    "worked": true,
    "paged": true,
-   "seconds": 9.0,
+   "seconds": 8.8,
    "title": "🔴 web-1 · A stranger logged in; 🔴 web-1 · Someone is in; 🔴 web-1 · Someone is in, and they are staying",
    "ok": true
   },
@@ -294,7 +294,7 @@
    "name": "a service that never goes out calls the internet",
    "worked": false,
    "paged": true,
-   "seconds": 0.7,
+   "seconds": 0.9,
    "title": "🛡 web-1 · shop/web was kept from calling the internet",
    "ok": true
   }
