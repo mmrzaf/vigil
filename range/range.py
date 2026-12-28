@@ -640,7 +640,7 @@ def _(lab):
 def _(lab):
     package = next(iter(sorted((ROOT / "dist").glob("vigil_*_amd64.deb"))), None)
     if package is None:
-        raise Failed("build it first: make dist VERSION=0.1.0")
+        raise Failed("build it first: make dist VERSION=1.2.3")
     lab.vm("push", package, "/root/vigil.deb", check=True)
     for _ in range(2):
         lab.owner("sudo dpkg -i /root/vigil.deb", check=True)
