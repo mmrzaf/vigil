@@ -1,7 +1,7 @@
 {
  "mode": "care",
- "day": "2026-12-24",
- "version": "vigil 0.1.0 (commit 968ec74ca38a, 2026-12-24T11:59:39Z)",
+ "day": "2026-12-28",
+ "version": "vigil 0.2.0 (commit a386d1ced312, 2026-12-28T10:31:50Z)",
  "care": [
   {
    "name": "the doctor finds nothing wrong",
@@ -17,6 +17,12 @@
   },
   {
    "name": "what an intruder changed is put back",
+   "worked": true,
+   "paged": false,
+   "ok": true
+  },
+  {
+   "name": "a service gets to deploy once the owner says so",
    "worked": true,
    "paged": false,
    "ok": true

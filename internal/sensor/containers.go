@@ -64,6 +64,11 @@ func (s *Sensor) compareContainer(c docker.Container, author fact.Author) {
 	name := s.serviceName(c)
 	now := known{Image: c.Image, ImageID: c.ImageID, Revision: c.Revision, Access: c.Access, Ports: c.Ports, Folder: c.Folder}
 	before, seen := s.state.Containers[name]
+	if isJob(c) {
+		// Each run of a job is a container of its own, and they need not be
+		// alike. What one of them had is no news in the next.
+		now.Access = slices.Compact(slices.Sorted(slices.Values(slices.Concat(before.Access, c.Access))))
+	}
 	if seen && before.same(now) {
 		return
 	}
@@ -89,6 +94,15 @@ func (s *Sensor) compareContainer(c docker.Container, author fact.Author) {
 	if c.Folder != "" && c.Folder != before.Folder {
 		s.try("look at a new deployment folder", errors.Join(s.findDoors(context.Background(), author, nil), s.pushDoors()))
 	}
+}
+
+// isJob reports whether a container does one job and goes.
+func isJob(c docker.Container) bool { return !c.Lasting && c.Service == "" }
+
+// isClosedJob reports whether a container is a job that nobody can reach from
+// outside and that has no power over the host.
+func isClosedJob(c docker.Container) bool {
+	return isJob(c) && len(c.Ports) == 0 && len(c.Access) == 0
 }
 
 // knowContainers takes stock of the containers when the sensor starts.

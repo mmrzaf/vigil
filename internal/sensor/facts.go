@@ -141,6 +141,11 @@ func (s *Sensor) observe(_ context.Context, k kernel.Fact, f fact.Fact) habit.Ne
 		s.state.Ledger.Services[name].Uses[h.String()].State = habit.Learned
 		news = habit.NowLearned
 	}
+	// The owner's word that a service deploys covers what deploying takes.
+	if habit.OfDeployer(h) && s.isDeployWork(f) && !s.state.Ledger.Services[name].Has(h) {
+		s.state.Ledger.Learn(name, h, s.Now())
+		news = habit.NowLearned
+	}
 	if news == habit.Nothing {
 		return news
 	}
@@ -261,6 +266,9 @@ func (s *Sensor) onProgram(k kernel.Fact, f fact.Fact) {
 		add(fact.OnRequest)
 	case k.Service&kernel.HabitStartup != 0:
 		add(fact.AtStartup)
+	}
+	if r := s.running[k.Author.Origin]; r != nil && r.container != nil && isClosedJob(*r.container) {
+		add(fact.InJob)
 	}
 	if f.Author.Kind == fact.System {
 		return

@@ -282,6 +282,12 @@ func (s *Sensor) describe(name string, flags uint32, started time.Time) kernel.S
 			service.Powers |= 1 << n
 		}
 	}
+	if s.isDeployer(name) {
+		// New programs of a deployer are learned and not refused.
+		service.Flags |= kernel.ServiceGoesOut | kernel.ServiceSettling
+		service.Reach |= 1 << socketNumbers[fact.Docker]
+		service.Doors |= 1 << doorNumbers[fact.Deploys]
+	}
 	known := s.state.Ledger.Services[name]
 	if known == nil {
 		service.Flags |= kernel.ServiceSettling

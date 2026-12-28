@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	"crypto/ed25519"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,6 +189,30 @@ func TestHabitsFollowTheOwnersWord(t *testing.T) {
 	}
 	if n, err := v.Waiting(context.Background(), "web-1"); err != nil || n != 1 {
 		t.Errorf("%d are waiting, %v", n, err)
+	}
+}
+
+func TestHabitsThatNoLongerCount(t *testing.T) {
+	d := newDesk(t)
+	learned := func(text string, outcome fact.Outcome) fact.Fact {
+		return fact.Fact{Kind: fact.HabitLearned, Author: shop, Outcome: outcome, Text: text}
+	}
+	d.happens(
+		learned("program:/usr/bin/id", fact.Seen), learned("program@on-request:/usr/bin/id", fact.Seen), learned("outbound", fact.Seen),
+		fact.Fact{Kind: fact.AnswerApplied, Author: fact.Author{Kind: fact.Owner}, Outcome: fact.Seen, Text: "habit.forget shop program:/usr/bin/id"},
+		fact.Fact{Kind: fact.AnswerApplied, Author: fact.Author{Kind: fact.Owner}, Outcome: fact.Seen, Text: "habit.forget shop outbound"},
+		learned("outbound", fact.Seen), learned("reach:docker", fact.WouldRefuse), learned("door:units", fact.WouldRefuse),
+	)
+	d.answer(answer.Answer{Kind: answer.AddDeployer, Host: "web-1", Service: "shop"})
+	items, err := d.view().Habits(context.Background(), "web-1")
+	d.must(err)
+	got := map[string]habit.State{}
+	for _, item := range items {
+		got[item.Habit.String()] = item.State
+	}
+	want := map[string]habit.State{"outbound": habit.Learned, "reach:docker": habit.Allowed, "door:units": habit.Waiting}
+	if !maps.Equal(got, want) {
+		t.Errorf("the habits are %v, want %v", got, want)
 	}
 }
 

@@ -181,7 +181,24 @@ func (s *Sensor) admit(leader int, l fact.Login, adjust func(*login)) (*login, e
 	s.dirty = true
 	started := record.Login
 	s.record(fact.Fact{Kind: fact.LoginStarted, Outcome: fact.Seen, Author: author, Login: &started})
+	if _, ok := record.laptopAt(); ok {
+		s.confirmBeside()
+	}
 	return record, nil
+}
+
+// confirmBeside gives logins their owner back when the laptop turns out to be
+// in the same place. After a change of network the owner's own connections are
+// often there before the laptop's link.
+func (s *Sensor) confirmBeside() {
+	for origin, l := range s.state.Logins {
+		if l.Author.Kind != fact.Stranger || l.Login.Why != fact.UnknownPlace {
+			continue
+		}
+		if author, judged := s.judge(l.Login); author.Kind == fact.Owner {
+			s.try("give a login back to its owner", s.become(origin, l, author, judged))
+		}
+	}
 }
 
 // judge decides who a login is. Until the owner's first word about this host

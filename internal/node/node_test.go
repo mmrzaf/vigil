@@ -542,6 +542,42 @@ func TestAnOrderlyStopIsNotAnAlarm(t *testing.T) {
 	f.expect("web-1 silent: 🟠 web-1 · Vigil is switched off")
 }
 
+func TestWhatNobodyAnsweredComesBackOnceADay(t *testing.T) {
+	t.Parallel()
+	f := newFleet(t, "web-1", "laptop")
+	f.happens("web-1", intruder)
+	f.live(2 * 24 * time.Hour)
+	f.expect("web-1 loud: 🔴 web-1 · A stranger logged in", "web-1 loud: 🟠 Yesterday on 1 server", "web-1 loud: 🟠 Yesterday on 1 server")
+}
+
+func TestTheOwnerInANewPlace(t *testing.T) {
+	t.Parallel()
+	author := fact.Author{Kind: fact.Stranger, Name: "laptop", Origin: "9"}
+	arrives := fact.Fact{Kind: fact.LoginStarted, Author: author, Outcome: fact.Seen,
+		Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", KeyName: "laptop", Why: fact.UnknownPlace}}
+	confirmed := arrives
+	confirmed.Author.Kind = fact.Owner
+	confirmed.Login = &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", KeyName: "laptop", Why: fact.BesideLaptop}
+
+	f := newFleet(t, "web-1", "laptop")
+	f.happens("web-1", arrives)
+	f.live(time.Minute)
+	f.happens("web-1", confirmed)
+	f.live(time.Hour)
+	f.expect()
+
+	alone := newFleet(t, "web-1", "laptop")
+	alone.happens("web-1", arrives)
+	alone.live(time.Hour)
+	alone.expect("web-1 silent: 🟠 web-1 · Was this you?")
+
+	root := newFleet(t, "web-1", "laptop")
+	root.happens("web-1", arrives, fact.Fact{Kind: fact.ProgramStarted, Author: author, Outcome: fact.WouldRefuse, Rule: fact.RuleStranger,
+		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}}})
+	root.live(10 * time.Second)
+	root.expect("web-1 loud: 🔴 web-1 · Your key is being used to take over")
+}
+
 func TestOneDigestADay(t *testing.T) {
 	t.Parallel()
 	f := newFleet(t, "web-1", "db-1", "laptop")

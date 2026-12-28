@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mmrzaf/vigil/internal/answer"
@@ -99,7 +100,9 @@ type Sensor struct {
 	store   *store.Store
 	out     []fact.Fact
 	// unsaved counts facts that could not be written.
-	unsaved  int
+	unsaved int
+	// waiting is set while the sensor waits for the disk.
+	waiting  atomic.Bool
 	requests chan func()
 	// tasks are the ones that go on beside the loop.
 	tasks sync.WaitGroup
@@ -442,7 +445,10 @@ func (s *Sensor) try(what string, err error) {
 }
 
 // record puts a fact into the next batch for the journal.
-func (s *Sensor) record(f fact.Fact) { s.out = append(s.out, f) }
+func (s *Sensor) record(f fact.Fact) {
+	f.Deploying = s.isDeployWork(f)
+	s.out = append(s.out, f)
+}
 
 // maxUnsaved bounds what is kept in memory while the disk is full.
 const maxUnsaved = 1000
@@ -452,6 +458,7 @@ func (s *Sensor) flush() {
 	if len(s.out) == 0 {
 		return
 	}
+	batch := len(s.out)
 	bodies := make([]json.RawMessage, 0, len(s.out))
 	for _, f := range s.out {
 		body, err := f.Encode()
@@ -461,7 +468,10 @@ func (s *Sensor) flush() {
 		}
 		bodies = append(bodies, body)
 	}
-	if _, err := s.journal.Append(s.Now(), bodies...); err != nil {
+	if err := s.onDisk(func() error {
+		_, err := s.journal.Append(s.Now(), bodies...)
+		return err
+	}); err != nil {
 		s.Log.Error("cannot write the journal", "error", err)
 		if over := len(s.out) - maxUnsaved; over > 0 {
 			s.unsaved += over
@@ -469,7 +479,8 @@ func (s *Sensor) flush() {
 		}
 		return
 	}
-	s.out = s.out[:0]
+	// Writing it may have been news by itself.
+	s.out = slices.Delete(s.out, 0, batch)
 	s.dirty = true
 	if damage := s.journal.TakeDamage(); damage != nil {
 		s.record(damaged(damage))
@@ -485,7 +496,7 @@ func (s *Sensor) flush() {
 // crash the sensor can tell what it had already written down.
 func (s *Sensor) save() error {
 	s.state.Seq, s.state.Alive = s.journal.Head().Seq, s.Now()
-	if err := s.store.Save(stateName, s.state); err != nil {
+	if err := s.onDisk(func() error { return s.store.Save(stateName, s.state) }); err != nil {
 		return err
 	}
 	s.dirty = false

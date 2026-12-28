@@ -70,6 +70,7 @@ var Table = []Line{
 	}},
 	{"vigil-stopped", Notice, "Vigil was stopped on purpose.", kind(fact.SensorStopping)},
 	{"vigil-blind", Notice, "More happened than Vigil could record.", kind(fact.SensorBlind)},
+	{"disk-stalled", Notice, "The disk stopped answering. Everything on this host that writes had to wait, and while Vigil waits its rules let go after a minute.", kind(fact.DiskStalled)},
 
 	// Logins.
 	{"login-after-attempts", Page, "The login followed many failed attempts from the same address.", func(f fact.Fact) bool {
@@ -116,6 +117,9 @@ var Table = []Line{
 	}},
 
 	// Services.
+	{"deploy-work", Quiet, "A service that deploys for you did its work.", func(f fact.Fact) bool {
+		return serving(f) && f.Deploying && f.Outcome != fact.Refused
+	}},
 	{"shell-on-network", Page, "The service opened a shell that is wired to the network. That is how a break-in looks, and no service needs it.", func(f fact.Fact) bool {
 		return f.Rule == fact.RuleShell
 	}},

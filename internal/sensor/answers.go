@@ -105,7 +105,7 @@ func (s *Sensor) Answers(ctx context.Context, entries []journal.Signed) (journal
 			refused = err
 			break
 		}
-		if err := s.keepAnswer(signed); err != nil {
+		if err := s.onDisk(func() error { return s.keepAnswer(signed) }); err != nil {
 			refused = err
 			break
 		}
@@ -201,6 +201,8 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 		s.try("set the rules", s.pushRules())
 	case answer.AllowHabit, answer.ForgetHabit:
 		s.changeHabit(a)
+	case answer.AddDeployer, answer.RemoveDeployer:
+		s.changeDeployer(a)
 	case answer.Mine:
 		s.claim(a)
 	case answer.Freeze, answer.Thaw:
@@ -260,12 +262,13 @@ func (s *Sensor) changeHabit(a answer.Answer) {
 	}
 	if a.Kind == answer.AllowHabit {
 		s.state.Ledger.Allow(a.Service, h, s.Now())
+		s.record(fact.Fact{Kind: fact.AnswerApplied, Outcome: fact.Seen, Author: owner, Text: string(a.Kind) + " " + a.Service + " " + h.String()})
 	} else {
 		s.state.Ledger.Forget(a.Service, h)
+		s.recordForgotten(a.Service, h)
 	}
 	s.try("tell the kernel the programs", s.Kernel.SetPrograms(s.programs()))
 	s.try("update the services", s.pushServices())
-	s.record(fact.Fact{Kind: fact.AnswerApplied, Outcome: fact.Seen, Author: owner, Text: string(a.Kind) + " " + a.Service + " " + h.String()})
 }
 
 // freeze pauses or resumes what an author runs.

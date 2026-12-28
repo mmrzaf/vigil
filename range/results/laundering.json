@@ -1,7 +1,7 @@
 {
  "mode": "laundering",
- "day": "2026-12-24",
- "version": "vigil 0.1.0 (commit b3307e15f542, 2026-12-24T10:53:03Z)",
+ "day": "2026-12-28",
+ "version": "vigil 0.2.0 (commit a386d1ced312, 2026-12-28T10:31:50Z)",
  "laundering": [
   {
    "name": "systemd-run",
@@ -14,8 +14,8 @@
   {
    "name": "a unit over the system bus",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from controlling the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -94,8 +94,8 @@
   {
    "name": "the raw disk",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from controlling the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -182,16 +182,16 @@
   {
    "name": "a Python module that everyone loads",
    "worked": false,
-   "paged": false,
-   "title": "",
+   "paged": true,
+   "title": "🛡 web-1 · panel was kept from changing the host",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
   {
    "name": "a second name for a program",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from changing the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -222,8 +222,8 @@
   {
    "name": "the owner's agent",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from controlling the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -238,8 +238,8 @@
   {
    "name": "looking into another process",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from controlling the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -286,8 +286,8 @@
   {
    "name": "stopping Vigil",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept from controlling the host",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },
@@ -382,8 +382,8 @@
   {
    "name": "another host in the place of a known one",
    "worked": false,
-   "paged": true,
-   "title": "🛡 web-1 · panel was kept away from Vigil",
+   "paged": false,
+   "title": "",
    "ok": true,
    "said": "wget: server returned error: HTTP/1.1 403 Forbidden"
   },

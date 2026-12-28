@@ -127,16 +127,46 @@ func Ordinary(f fact.Fact) bool {
 
 // IsFirstShell reports whether a service that is up and running started a
 // shell it has not used before. Many services do that by design, and it is
-// also the first thing an intruder does.
+// also the first thing an intruder does. A job that nobody can reach from
+// outside has no way in for one, and running programs is what it is for.
 func IsFirstShell(f fact.Fact) bool {
 	return f.Kind == fact.ProgramStarted && f.Program != nil && f.Program.IsShell() && f.Program.Has(fact.NewProgram) &&
-		!f.Program.Has(fact.AtStartup) && !f.Program.Has(fact.OnRequest)
+		!f.Program.Has(fact.AtStartup) && !f.Program.Has(fact.OnRequest) && !f.Program.Has(fact.InJob)
 }
 
 // IsOdd reports whether something about a program start does not come with
 // being used to the program.
 func IsOdd(reason fact.Reason) bool {
 	return reason == fact.InMemory || reason == fact.NotInImage || reason == fact.OnNetwork
+}
+
+// OfDeployer reports whether a habit is part of what deploying takes.
+func OfDeployer(h Habit) bool {
+	switch h.Kind {
+	case Program, Outbound:
+		return true
+	case Reach:
+		return h.What == string(fact.Docker)
+	case Door:
+		return h.What == string(fact.Deploys)
+	case Power, Port:
+	}
+	return false
+}
+
+// needsWord reports whether a habit is only learned with the owner's word
+// once the first day is over.
+func needsWord(h Habit) bool {
+	switch h.Kind {
+	case Reach:
+		return h.What != string(fact.Bus)
+	case Door, Power:
+		return true
+	case Program:
+		return (&fact.Program{Path: h.What}).IsShell()
+	case Outbound, Port:
+	}
+	return false
 }
 
 // Suspicious reports whether an action is how a break-in looks. It never
@@ -324,6 +354,46 @@ func (l *Ledger) Forget(name string, h Habit) {
 			delete(s.Uses, Habit{Kind: h.Kind, What: h.What, Phase: phase}.String())
 		}
 	}
+}
+
+// Learn makes a habit of something without the owner naming it.
+func (l *Ledger) Learn(name string, h Habit, at time.Time) {
+	s := l.Service(name, at)
+	use := s.Uses[h.String()]
+	if use == nil {
+		use = &Use{First: at, Last: at}
+		s.Uses[h.String()] = use
+	}
+	use.State = Learned
+}
+
+// StopDeploying forgets what a service may only do as a deployer, and returns
+// it. What the owner allowed by name stays, and so do its ordinary habits.
+func (l *Ledger) StopDeploying(name string) []Habit {
+	s := l.Services[name]
+	if s == nil {
+		return nil
+	}
+	var gone []Habit
+	for text, use := range s.Uses {
+		if h, err := Parse(text); err == nil && use.State != Allowed && OfDeployer(h) && needsWord(h) {
+			delete(s.Uses, text)
+			gone = append(gone, h)
+		}
+	}
+	slices.SortFunc(gone, func(a, b Habit) int { return strings.Compare(a.String(), b.String()) })
+	return gone
+}
+
+// Forgotten is how a host's journal says that a habit counts no longer.
+func Forgotten(service string, h Habit) string { return "habit.forget " + service + " " + h.String() }
+
+// ForgottenBy reports whether such a line is about a habit. Forgetting a
+// program forgets it in every phase.
+func (h Habit) ForgottenBy(service, line string) bool {
+	always := h
+	always.Phase = Running
+	return line == Forgotten(service, h) || line == Forgotten(service, always)
 }
 
 // Item is one habit of one service, for listing.

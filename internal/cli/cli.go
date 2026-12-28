@@ -52,6 +52,7 @@ func commands() []command {
 		{name: "rehearse", args: "<host> [rule…]", what: "Only record what would be refused", run: runRules(answer.Rehearsing)},
 		{name: "allow", args: "<host> <service> <habit>", what: "Accept something a service does", run: runHabit(answer.AllowHabit)},
 		{name: "forget", args: "<host> <service> <habit>", what: "Take that back", run: runHabit(answer.ForgetHabit)},
+		{name: "deployer", args: "<host> [service] [--revoke]", what: "Which services deploy for you", run: runDeployer},
 		{name: "key", args: "[approve KEY NAME [--robot] | revoke KEY] [--host H]", what: "Keys that count as yours", run: runKey},
 		{name: "place", args: "[approve|share|revoke NETWORK] [--host H]", what: "Where you log in from", run: runPlace},
 		{name: "doctor", args: "[--message] [--json]", what: "Whether everything here works, and what to do if not", run: runDoctor},

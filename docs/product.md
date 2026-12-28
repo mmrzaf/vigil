@@ -39,7 +39,7 @@ Everything one author did in one go is one story. A story has one verdict, one m
 
 - **Quiet:** recorded, and named in the digest when it changed a door.
 - **Notice:** a silent message.
-- **Page:** a message that makes a sound, repeated every six hours until the owner answers. Whatever Vigil refuses a service is a page: either somebody is inside it, or Vigil is in its way.
+- **Page:** a message that makes a sound, sent once for each new alarm. What nobody answered comes back in the daily digest, which then makes a sound too. Whatever Vigil refuses a service is a page: either somebody is inside it, or Vigil is in its way.
 
 Failed break-in attempts are counted in the digest and never sent on their own.
 

@@ -12,7 +12,7 @@ Tried to start “kworkerd”, which is not part of its image. Refused.
 vigil show 4f2a1
 ```
 
-*Status: 0.1.0, the first release. It is young and has run on one real server so far. Let it watch before you let it refuse.*
+*Status: 0.2.0. It is young and has run on one real server so far. Let it watch before you let it refuse.*
 
 ## How it works
 
@@ -32,8 +32,8 @@ Before a release, Vigil is attacked on a disposable Debian machine and put to or
 | The same attacks that the owner was told of, armed and rehearsing | 20 and 19 of 20 |
 | Ordinary work that succeeded without a false alarm, armed and rehearsing | 19 and 19 of 19 |
 | Ways for root in a service to get a trusted process to act, or to go for Vigil, closed | 50 of 50 |
-| The owner's responses, sabotage of Vigil, and upgrades | 16 of 16 |
-| Cost: a build, an idle core, memory | 0.34 % slower, 1.47 %, 52 MB |
+| The owner's responses, sabotage of Vigil, and upgrades | 17 of 17 |
+| Cost: a build, an idle core, memory | 0.36 % slower, 0.41 %, 51 MB |
 
 The attack that got through on the armed server is a login while the sensor was off; its owner was told once the sensor was back. The one nobody was told of while rehearsing is a service that goes out to the internet for the first time: that is learned.
 

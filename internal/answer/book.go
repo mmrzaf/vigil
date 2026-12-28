@@ -23,6 +23,8 @@ type Host struct {
 	Set map[fact.Rule]time.Time
 	// Allowed holds the habits the owner accepted, by service.
 	Allowed map[string][]string
+	// Deployers are the services that change containers for the owner.
+	Deployers []string
 	// Recovery is the digest of the recovery code.
 	Recovery string
 	// Vouched has the digests of files the owner knows, by path.
@@ -125,6 +127,14 @@ func (b *Book) Apply(at time.Time, a Answer) {
 		if host != nil {
 			host.Allowed[a.Service] = slices.DeleteFunc(host.Allowed[a.Service],
 				func(habit string) bool { return habit == a.Habit })
+		}
+	case AddDeployer:
+		if host != nil && !slices.Contains(host.Deployers, a.Service) {
+			host.Deployers = append(host.Deployers, a.Service)
+		}
+	case RemoveDeployer:
+		if host != nil {
+			host.Deployers = slices.DeleteFunc(host.Deployers, func(name string) bool { return name == a.Service })
 		}
 	case Mine, Intruder:
 		b.Replies[StoryKey(a.Host, a.Story)] = Reply{Kind: a.Kind, At: at, Seen: a.Seen}
