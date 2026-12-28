@@ -13,6 +13,7 @@ import (
 
 	"github.com/mmrzaf/vigil/internal/answer"
 	"github.com/mmrzaf/vigil/internal/fact"
+	"github.com/mmrzaf/vigil/internal/habit"
 	"github.com/mmrzaf/vigil/internal/judge"
 )
 
@@ -239,6 +240,24 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 
 // whoIsIt are the reasons that only ask whose login it is.
 var whoIsIt = []string{"unconfirmed-login", "stranger-login", "login-after-attempts", "already-there"}
+
+// IsOnlyUnconfirmed reports whether all there is to the story is an approved
+// key in a new place.
+func (s *Story) IsOnlyUnconfirmed() bool {
+	return len(s.Reasons) == 1 && s.Reasons[0].Code == "unconfirmed-login"
+}
+
+// MayBeDeploying reports whether a service did what a deployer does, so that
+// the owner may want to say that it is one.
+func (s *Story) MayBeDeploying() bool {
+	if s.Author.Kind != fact.Service && s.Author.Kind != fact.Robot {
+		return false
+	}
+	return slices.ContainsFunc(s.Moments, func(m Moment) bool {
+		h, ok := habit.Of(m.Fact)
+		return ok && m.Verdict > judge.Quiet && h.Kind == habit.Reach && habit.OfDeployer(h)
+	}) || slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == "service-gave-control" })
+}
 
 // settle works out the verdict from the reasons and the owner's reply.
 func (s *Story) settle() {

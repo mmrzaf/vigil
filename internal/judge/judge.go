@@ -117,6 +117,9 @@ var Table = []Line{
 	}},
 
 	// Services.
+	{"deploy-work", Quiet, "A service that deploys for you did its work.", func(f fact.Fact) bool {
+		return serving(f) && f.Deploying && f.Outcome != fact.Refused
+	}},
 	{"shell-on-network", Page, "The service opened a shell that is wired to the network. That is how a break-in looks, and no service needs it.", func(f fact.Fact) bool {
 		return f.Rule == fact.RuleShell
 	}},

@@ -44,6 +44,7 @@ The weakness of any label is a trusted process that does what a restricted one a
 
 | Threat | Answer |
 | --- | --- |
+| Holding up the disk | The sensor waits and is not restarted. After 60 seconds the rules lift, because logins cannot be labelled meanwhile. They refuse again when the disk answers, and the owner is told how long it took |
 | Killing or pausing the sensor, or the node that tells the owner | Refused for services and strangers. Someone trusted can do it: rules lift after 60 seconds at most, and another node pages |
 | Removing its programs from the kernel | Refused for services and strangers. The sensor puts them back and pages |
 | Taking away the login helper or the sensor's memory | Refused for services and strangers. Someone trusted can do it: the rules that need it rest, and that is a page |
@@ -62,7 +63,7 @@ The weakness of any label is a trusted process that does what a restricted one a
 ## Limits
 
 - A kernel exploit defeats it, as does replacing the kernel or booting another system.
-- Trust passes through authors. A compromised laptop, deployer or package source acts as the owner allowed it to. New keys, accounts and public ports still send a notice whoever made them.
+- Trust passes through authors. A compromised laptop, deployer or package source acts as the owner allowed it to, and a deployer can use Docker, which is as good as root. New keys, accounts and public ports still send a notice whoever made them.
 - Someone who already acts as the owner can stop the sensor and work without rules. The owner is paged.
 - Docker access is decided by who asks, not by what is asked.
 - An attack that stays inside a service, such as reading its own database or changing its own files, is not refused.
@@ -74,6 +75,8 @@ The weakness of any label is a trusted process that does what a restricted one a
 - Programs in an owner's session that opened their sockets before Vigil came are found when the sensor next looks, at the latest ten minutes after it starts.
 - Habits describe what a service did while rehearsing. If it was already compromised, so are its habits. `vigil prove` lists what nothing explains.
 - An approved key counts as the owner's at the address the laptop's link comes from. Somebody with a stolen key behind the same address, such as in the same café, is taken for the owner. Loopback never counts, and an address many people share can be marked with `vigil place share`.
+- A stolen key used from an address before the laptop comes there is a stranger's until it does, and the owner's from then on, like one used after it.
+- A shell in a job is no page when the job has no port and no power over the host. A malicious package in such a job can start one, and what it reaches for after that is judged as always.
 - When one server first connects to another, it believes the SSH key it meets and holds the other to it from then on. Somebody in between at that moment could read the copied journals. They could not change an entry or answer for the owner.
 - A login waits up to 20 seconds for its label. When the sensor cannot answer in that time, because it hangs or the disk does, the login goes on, and what it does until the sensor finds it is recorded and not refused.
 - `vigil prove` believes the host's kernel. `--deep` finds changed files on a host whose lists were edited, and not on one whose kernel lies about files.

@@ -445,7 +445,10 @@ func (s *Sensor) try(what string, err error) {
 }
 
 // record puts a fact into the next batch for the journal.
-func (s *Sensor) record(f fact.Fact) { s.out = append(s.out, f) }
+func (s *Sensor) record(f fact.Fact) {
+	f.Deploying = s.isDeployWork(f)
+	s.out = append(s.out, f)
+}
 
 // maxUnsaved bounds what is kept in memory while the disk is full.
 const maxUnsaved = 1000

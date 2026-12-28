@@ -129,6 +129,9 @@ func printStory(out io.Writer, s *story.Story, words string, zone *time.Location
 		fmt.Fprintf(out, "\nYou said that this was an intruder. What to do: vigil intruder %s\n", s.ID)
 	case s.Verdict > judge.Quiet:
 		fmt.Fprintf(out, "\nWas it you?  vigil mine %s\nIf not:      vigil intruder %s\n", s.ID, s.ID)
+		if s.MayBeDeploying() {
+			fmt.Fprintf(out, "\nIf it is what deploys your containers, say so once and its deploys no longer ring:\n  vigil deployer %s %s\n", s.Host, view.ShellWord(serviceOf(s.Author)))
+		}
 	}
 }
 

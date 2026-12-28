@@ -458,6 +458,33 @@ def undone(lab):
     return before == after
 
 
+@care("a service gets to deploy once the owner says so")
+def _(lab):
+    lab.root("""mkdir -p /srv/apps/courier && docker run -d --name courier --restart unless-stopped \\
+        -e PATH=/usr/bin:/bin -v /var/run/docker.sock:/var/run/docker.sock -v /usr:/usr:ro -v /lib64:/lib64:ro -v /lib:/lib:ro \\
+        -v /srv/apps/courier:/work shop:1 /bin/sh -c \\
+        'while true; do if [ -e /work/next ]; then rm /work/next; docker ps >/work/out 2>&1; mv /work/out /work/done; fi; sleep 0.5; done'""")
+
+    def deploys():
+        lab.root("rm -f /srv/apps/courier/done; touch /srv/apps/courier/next")
+        return "CONTAINER ID" in until(lambda: lab.root("cat /srv/apps/courier/done 2>/dev/null", check=False).stdout)
+
+    try:
+        if deploys():
+            raise Failed("it reaches Docker before the owner said so")
+        if not until(lambda: lab.waiting()):
+            raise Failed("the owner does not hear that it tried")
+        answer_all(lab)
+        lab.vigil("deployer", "web-1", "courier")
+        if not until(deploys, 10):
+            raise Failed("the owner's word does not let it deploy")
+        time.sleep(PATIENCE)
+        return not lab.waiting()
+    finally:
+        lab.root("docker rm -f courier; rm -rf /srv/apps/courier", check=False)
+        answer_all(lab)
+
+
 @care("the recovery code lets the owner back in")
 def _(lab):
     # The owner with a key that nobody approved.

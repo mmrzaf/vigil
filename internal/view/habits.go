@@ -3,6 +3,7 @@ package view
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -70,6 +71,10 @@ type HabitItem struct {
 func (v *View) Habits(ctx context.Context, host string) ([]HabitItem, error) {
 	found := map[string]*HabitItem{}
 	err := v.facts(ctx, host, time.Unix(0, 0), forever, func(entry journal.Entry, f fact.Fact) bool {
+		if f.Kind == fact.AnswerApplied && f.Outcome == fact.Seen {
+			maps.DeleteFunc(found, func(_ string, item *HabitItem) bool { return item.Habit.ForgottenBy(item.Service, f.Text) })
+			return true
+		}
 		if f.Kind != fact.HabitLearned {
 			return true
 		}
@@ -114,6 +119,10 @@ func (v *View) Habits(ctx context.Context, host string) ([]HabitItem, error) {
 	}
 	items := make([]HabitItem, 0, len(found))
 	for _, item := range found {
+		// The word that a service deploys covers what deploying takes.
+		if h := v.Book.Hosts[host]; h != nil && item.State == habit.Waiting && habit.OfDeployer(item.Habit) && slices.Contains(h.Deployers, item.Service) {
+			item.State = habit.Allowed
+		}
 		items = append(items, *item)
 	}
 	slices.SortFunc(items, func(a, b HabitItem) int {

@@ -36,6 +36,9 @@ const (
 	SetRule     Kind = "rule.set"
 	AllowHabit  Kind = "habit.allow"
 	ForgetHabit Kind = "habit.forget"
+	// AddDeployer says that a service changes containers for the owner.
+	AddDeployer    Kind = "deployer.add"
+	RemoveDeployer Kind = "deployer.remove"
 
 	Mine     Kind = "story.mine"
 	Intruder Kind = "story.intruder"
@@ -187,6 +190,10 @@ func (a Answer) Check() error {
 	case AllowHabit, ForgetHabit:
 		if a.Host == "" || a.Service == "" || a.Habit == "" {
 			return errors.New("a habit needs a host, a service and the habit")
+		}
+	case AddDeployer, RemoveDeployer:
+		if a.Host == "" || a.Service == "" {
+			return errors.New("a deployer needs a host and a service")
 		}
 	case Vouch:
 		if a.Host == "" || len(a.Files) == 0 {

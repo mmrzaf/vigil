@@ -208,7 +208,10 @@ const (
 	OnNetwork  Reason = "on-network"
 	GainsRoot  Reason = "gains-root"
 	AtStartup  Reason = "at-startup"
-	OnRequest  Reason = "on-request"
+	// InJob is a program in a container that does one job and goes, and that
+	// nobody can reach from outside.
+	InJob     Reason = "in-job"
+	OnRequest Reason = "on-request"
 )
 
 // Program is a program that was started.
@@ -460,6 +463,8 @@ type Fact struct {
 	Count int `json:"count,omitempty"`
 	// Text carries what fits nowhere else, for people to read.
 	Text string `json:"text,omitempty"`
+	// Deploying marks what belongs to the work of a deployer.
+	Deploying bool `json:"deploying,omitempty"`
 	// Loose marks a change that a rescan found and no event explains.
 	Loose bool `json:"loose,omitempty"`
 }

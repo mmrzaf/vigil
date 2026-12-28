@@ -12,9 +12,11 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Robot**: a login that is not a person: a tunnel, a backup, Vigil's own link. It is approved by its key and has habits like a service. *Avoid:* machine user, bot, system account.
 
+**Job**: a container that does one thing and goes. Its habits belong to its image.
+
 **Service**: a systemd unit or a container that runs on the host. *Avoid:* app, workload, process group.
 
-**Deployer**: a service the owner allows to change containers, such as a pipeline worker. *Avoid:* CI, runner.
+**Deployer**: a service the owner has said changes containers for them, such as a pipeline worker. What deploying takes is then no news. *Avoid:* CI, runner.
 
 **Door**: a file or folder that decides who can get in or what somebody trusted will run later: keys, accounts, sudo rules, login configuration, units, scheduled jobs, programs. *Avoid:* sensitive file, asset.
 
@@ -54,7 +56,7 @@ The words Vigil uses, in the code, the commands and the messages. Each concept h
 
 **Answer**: a decision signed by the owner, such as "that was me" or "arm this rule". *Avoid:* command, approval, acknowledgement.
 
-**Place**: the network a login came from. A place is known once the owner confirms it, and for as long as the laptop's own link comes from there. After a restart the laptop has two minutes to come back.
+**Place**: the network a login came from. A place is known once the owner confirms it, and for as long as the laptop's own link comes from there. A login that was there before the link is confirmed when the link arrives. After a restart the laptop has two minutes to come back.
 
 **Proof**: a host compared with its packages. What it cannot explain is a **finding**, and the owner can **vouch** for one.
 

@@ -88,10 +88,7 @@ func trustFromNowOn(s *story.Story) ([]answer.Answer, []string, error) {
 		}
 	}
 	if s.Author.Kind == fact.Service || s.Author.Kind == fact.Robot {
-		name := s.Author.Name
-		if s.Author.Kind == fact.Robot {
-			name = "robot " + name
-		}
+		name := serviceOf(s.Author)
 		for _, m := range s.Moments {
 			h, ok := habit.Of(m.Fact)
 			if !ok || h.Kind == habit.Port {
@@ -383,6 +380,86 @@ func runHabit(kind answer.Kind) func(context.Context, []string, streams) error {
 			fmt.Fprintf(s.out, "Forgotten. The next time %s %s on %s, it counts as new.\n", words[1], view.Explain(h), host)
 		}
 		return nil
+	}
+}
+
+// serviceOf is the name an author's habits are kept under.
+func serviceOf(a fact.Author) string {
+	if a.Kind == fact.Robot {
+		return "robot " + a.Name
+	}
+	return a.Name
+}
+
+func runDeployer(ctx context.Context, args []string, s streams) error {
+	set := flag.NewFlagSet("", flag.ContinueOnError)
+	revoke := set.Bool("revoke", false, "")
+	words, err := parse(set, args, 1, 2)
+	if err != nil {
+		return err
+	}
+	d, err := openDesk(ctx)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	host, err := d.host(words[0])
+	if err != nil {
+		return err
+	}
+	items, err := d.view.Habits(ctx, host)
+	if err != nil {
+		return err
+	}
+	deployers := d.view.Book.Hosts[host].Deployers
+	if len(words) == 1 {
+		if *revoke {
+			return &usageError{"say which service no longer deploys"}
+		}
+		printDeployers(s.out, host, deployers, items)
+		return nil
+	}
+	name := words[1]
+	if *revoke {
+		if !slices.Contains(deployers, name) {
+			return fmt.Errorf("%s is not a deployer on %s", name, host)
+		}
+		if err := d.decide(ctx, answer.Answer{Kind: answer.RemoveDeployer, Host: host, Service: name}); err != nil {
+			return err
+		}
+		fmt.Fprintf(s.out, "On %s, %s no longer deploys for you. What it does to containers is news again.\n", host, fact.Plain(name))
+		return nil
+	}
+	if !slices.ContainsFunc(items, func(item view.HabitItem) bool { return item.Service == name }) {
+		return fmt.Errorf("%s has no service %q; see: vigil habits %s", host, name, host)
+	}
+	if err := d.decide(ctx, answer.Answer{Kind: answer.AddDeployer, Host: host, Service: name}); err != nil {
+		return err
+	}
+	fmt.Fprintf(s.out, "On %s, %s now deploys for you: it may use Docker, change deployment files and run new programs without a message.\n", host, fact.Plain(name))
+	fmt.Fprintln(s.out, "Whoever breaks into it can do the same, so say this only of what really deploys. Everything is still recorded.")
+	return nil
+}
+
+func printDeployers(out io.Writer, host string, deployers []string, items []view.HabitItem) {
+	if len(deployers) == 0 {
+		fmt.Fprintf(out, "You have not named any service that deploys on %s.\n", host)
+	}
+	for _, name := range deployers {
+		fmt.Fprintf(out, "%s deploys for you.\n  to stop it: vigil deployer %s %s --revoke\n", fact.Plain(name), host, view.ShellWord(name))
+	}
+	var others []string
+	for _, item := range items {
+		if item.Habit.Kind == habit.Reach && habit.OfDeployer(item.Habit) && !slices.Contains(deployers, item.Service) && !slices.Contains(others, item.Service) {
+			others = append(others, item.Service)
+		}
+	}
+	if len(others) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "\nThese use Docker as well. If one of them is what deploys your containers, say so:")
+	for _, name := range others {
+		fmt.Fprintf(out, "  vigil deployer %s %s\n", host, view.ShellWord(name))
 	}
 }
 

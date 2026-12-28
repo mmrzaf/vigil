@@ -46,6 +46,18 @@ shows what would be refused from now on, and what is allowed that you may want t
 
 After a deploy of a new image, new programs of that image are recorded and not refused for an hour. What reaches for control of the host is refused at once.
 
+## Say what deploys
+
+A pipeline uses Docker, writes deployment files and runs scripts all day, and on any other service each of those is how a break-in looks. Say once which service is meant to:
+
+```sh
+vigil deployer web-1                 # who deploys, and who might
+vigil deployer web-1 pipeline
+vigil deployer web-1 pipeline --revoke
+```
+
+Its deploys are then recorded and send no message, and an armed server does not refuse them. It still pages for what deploying does not need: a key, an account or a unit, a program from memory or wired to the network, control of systemd, or a container that gets power over the host for the first time. Whoever breaks into a deployer can deploy, so name only what really does.
+
 ## When a message comes
 
 Every message ends with a command. `vigil show 4f2a` tells the story, with every process on the way.
@@ -57,7 +69,7 @@ Every message ends with a command. `vigil show 4f2a` tells the story, with every
 
 `vigil freeze 4f2a` pauses everything the author runs without ending it, `vigil thaw` lets it go on, and `vigil undo 4f2a` puts back the doors they changed, after showing which.
 
-A page repeats every six hours until you answer. Answers are signed on the laptop and take about a second to arrive. A server that is not connected acts on them when it is, but an order such as `freeze` expires after an hour.
+A page is sent once, and again only when something new happens in the same story. What you have not answered comes back in the daily digest, with a sound. If you switched the digest off, nothing reminds you. Answers are signed on the laptop and take about a second to arrive. A server that is not connected acts on them when it is, but an order such as `freeze` expires after an hour.
 
 ## If you are held back yourself
 
