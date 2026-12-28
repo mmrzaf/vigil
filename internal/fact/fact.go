@@ -43,6 +43,8 @@ const (
 	SensorStarted  Kind = "sensor.started"
 	SensorStopping Kind = "sensor.stopping"
 	SensorBlind    Kind = "sensor.blind"
+	// DiskStalled says that the host's disk kept Vigil waiting.
+	DiskStalled    Kind = "disk.stalled"
 	JournalDamaged Kind = "journal.damaged"
 	HabitLearned   Kind = "habit.learned"
 	RuleSet        Kind = "rule.set"

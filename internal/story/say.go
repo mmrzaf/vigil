@@ -77,6 +77,8 @@ func phrase(f fact.Fact) (done, attempt string) {
 		return "Vigil was stopped", "stop Vigil"
 	case fact.SensorBlind:
 		return "Vigil missed " + plural(f.Count, "event"), "hide from Vigil"
+	case fact.DiskStalled:
+		return "The disk did not answer for " + show(f.Text), "hold up the disk"
 	case fact.JournalDamaged:
 		return "The journal on this host was damaged" + reason(f.Text), "damage the journal"
 	case fact.HabitLearned:

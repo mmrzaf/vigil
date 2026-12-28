@@ -70,6 +70,7 @@ var Table = []Line{
 	}},
 	{"vigil-stopped", Notice, "Vigil was stopped on purpose.", kind(fact.SensorStopping)},
 	{"vigil-blind", Notice, "More happened than Vigil could record.", kind(fact.SensorBlind)},
+	{"disk-stalled", Notice, "The disk stopped answering. Everything on this host that writes had to wait, and while Vigil waits its rules let go after a minute.", kind(fact.DiskStalled)},
 
 	// Logins.
 	{"login-after-attempts", Page, "The login followed many failed attempts from the same address.", func(f fact.Fact) bool {

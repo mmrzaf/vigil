@@ -154,6 +154,8 @@ func (s *Story) workTitle() string {
 			return "Vigil was stopped"
 		case fact.SensorBlind:
 			return "Vigil could not see everything"
+		case fact.DiskStalled:
+			return "The disk stopped answering for a while"
 		case fact.JournalDamaged:
 			return "The record was damaged"
 		case fact.RulesRest:

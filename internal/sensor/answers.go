@@ -105,7 +105,7 @@ func (s *Sensor) Answers(ctx context.Context, entries []journal.Signed) (journal
 			refused = err
 			break
 		}
-		if err := s.keepAnswer(signed); err != nil {
+		if err := s.onDisk(func() error { return s.keepAnswer(signed) }); err != nil {
 			refused = err
 			break
 		}

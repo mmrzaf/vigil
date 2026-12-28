@@ -278,7 +278,9 @@ func notify(state string) {
 }
 
 // watchdog reassures systemd as long as the sensor's loop turns. A sensor
-// that hangs is started again well before its rules let go.
+// that hangs is started again well before its rules let go. One that waits for
+// the disk is not: a new one would wait for the same disk, and what this one
+// has not written yet would be lost.
 func watchdog(ctx context.Context, guard *sensor.Sensor) {
 	limit, err := strconv.Atoi(os.Getenv("WATCHDOG_USEC"))
 	if err != nil || limit <= 0 {
@@ -287,7 +289,7 @@ func watchdog(ctx context.Context, guard *sensor.Sensor) {
 	every := time.Duration(limit) * time.Microsecond / 3
 	for ctx.Err() == nil {
 		turn, done := context.WithTimeout(ctx, every)
-		if guard.Do(turn, func() {}) == nil {
+		if guard.Do(turn, func() {}) == nil || guard.WaitsForDisk() {
 			notify("WATCHDOG=1")
 		}
 		done()

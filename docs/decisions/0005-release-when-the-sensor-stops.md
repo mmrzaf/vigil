@@ -13,10 +13,12 @@ A rule refuses only while the sensor has given a sign of life in the last 60 sec
 
 A running sensor can lack what a rule goes by: the login helper, without which the owner looks like a stranger, or its memory of what is normal, without which every daily job looks like news. Those rules rest until it has that again, and the owner is paged.
 
+A sensor that hangs is started again before the 60 seconds are over. One that waits for the disk is left waiting: a new one would wait for the same disk, and lose what the old one had not written.
+
 ## Consequences
 
 - A crash, a bad upgrade or an uninstall never leaves a host stuck.
-- Whoever can stall the sensor can lift the rules. Services and strangers cannot. Someone acting as the owner can, and another node pages.
+- Whoever can stall the sensor can lift the rules. Strangers cannot. A service can only by keeping the disk busy for a minute, and the owner is told. Someone acting as the owner can, and another node pages.
 
 ## Alternatives
 
