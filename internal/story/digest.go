@@ -71,13 +71,17 @@ func (d *Digest) Empty() bool {
 		len(d.Notable) == 0 && len(d.Waiting) == 0 && len(d.Silent) == 0
 }
 
+// NeedsYou reports whether something in it waits for the owner. A page is sent
+// only once, so this is what brings it back.
+func (d *Digest) NeedsYou() bool { return len(d.Waiting) > 0 || len(d.Silent) > 0 }
+
 const maxListed = 8
 
 // Text is the digest as it is sent.
 func (d *Digest) Text(title string) string {
 	var text strings.Builder
 	mark := "☀️"
-	if len(d.Waiting) > 0 || len(d.Silent) > 0 {
+	if d.NeedsYou() {
 		mark = "🟠"
 	}
 	fmt.Fprintf(&text, "%s %s on %s\n", mark, title, plural(d.Hosts, "server"))

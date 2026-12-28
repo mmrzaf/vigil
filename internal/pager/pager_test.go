@@ -99,9 +99,20 @@ func TestWhoTellsTheOwner(t *testing.T) {
 			f.run(time.Minute, page("a", "x"))
 			f.run(time.Minute, page("b", "x"))
 		}, []string{"0s node 0 loud", "1m0s node 0 edit"}},
-		"again after six hours": {newFleet(true, true), func(f *fleet) {
-			f.run(13*time.Hour, page("a", "x"))
-		}, []string{"0s node 0 loud", "6h0m0s node 0 loud", "12h0m0s node 0 loud"}},
+		"once, however long nobody answers": {newFleet(true, true), func(f *fleet) {
+			f.run(3*24*time.Hour, page("a", "x"))
+		}, []string{"0s node 0 loud"}},
+		"later when it may explain itself": {newFleet(true, true), func(f *fleet) {
+			f.run(time.Hour, Subject{Key: "k", Level: judge.Notice, Text: "a", Last: start, Patience: 2 * time.Minute})
+		}, []string{"2m0s node 0 silent"}},
+		"not at all when it did explain itself": {newFleet(true, true), func(f *fleet) {
+			f.run(time.Minute, Subject{Key: "k", Level: judge.Notice, Text: "a", Last: start, Patience: 2 * time.Minute})
+			f.run(time.Hour, Subject{Key: "k", Level: judge.Quiet, Text: "b", Last: start})
+		}, nil},
+		"at once when it gets worse meanwhile": {newFleet(true, true), func(f *fleet) {
+			f.run(time.Minute, Subject{Key: "k", Level: judge.Notice, Text: "a", Last: start, Patience: 2 * time.Minute})
+			f.run(time.Hour, page("b", "x"))
+		}, []string{"1m0s node 0 loud"}},
 		"not again once answered": {newFleet(true, true), func(f *fleet) {
 			f.run(time.Hour, page("a", "x"))
 			over := page("a, answered", "x")
@@ -135,14 +146,6 @@ func TestWhoTellsTheOwner(t *testing.T) {
 				t.Errorf("sent\n  %s\nwant\n  %s", strings.Join(c.fleet.sent, "\n  "), strings.Join(c.want, "\n  "))
 			}
 		})
-	}
-}
-
-func TestRepetitionEnds(t *testing.T) {
-	f := newFleet(true)
-	f.run(30*24*time.Hour, page("a", "x"))
-	if len(f.sent) != 28 {
-		t.Errorf("sent %d times in a month", len(f.sent))
 	}
 }
 

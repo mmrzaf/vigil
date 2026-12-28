@@ -47,6 +47,10 @@ func (n *Node) rank(host string, skip identity.ID) int {
 	return len(order)
 }
 
+// laptopFollows is how long the owner's laptop may take to connect after its
+// owner has logged in from the same new place. That settles whose login it was.
+const laptopFollows = 2 * time.Minute
+
 type subject struct {
 	pager.Subject
 	receipts []pager.Receipt
@@ -65,8 +69,12 @@ func (n *Node) subjects() []subject {
 		if over {
 			text = answered(text, s.Reply)
 		}
+		var patience time.Duration
+		if s.IsOnlyUnconfirmed() {
+			patience = laptopFollows
+		}
 		all = append(all, subject{
-			Subject:  pager.Subject{Key: key, Host: s.Host, Level: s.Verdict, Alarms: s.Alarms(), Text: text, Over: over, Last: s.Last},
+			Subject:  pager.Subject{Key: key, Host: s.Host, Level: s.Verdict, Alarms: s.Alarms(), Text: text, Over: over, Last: s.Last, Patience: patience},
 			receipts: n.receipts[key], rank: n.rank(s.Host, ""),
 		})
 	}
@@ -367,7 +375,7 @@ func (n *Node) sendDigest(ctx context.Context) error {
 		n.digests[day] = true
 		return nil
 	}
-	message := pager.Message{Text: digest.Text("Yesterday"), Silent: true, Key: "digest/" + day, Level: judge.Quiet.String()}
+	message := pager.Message{Text: digest.Text("Yesterday"), Silent: !digest.NeedsYou(), Key: "digest/" + day, Level: judge.Quiet.String()}
 	var last error
 	for _, channel := range n.Channels {
 		if _, err := channel.Send(ctx, message); err != nil {

@@ -19,6 +19,9 @@ type Subject struct {
 	// Over is set when it needs the owner no longer: answered, or gone.
 	Over bool
 	Last time.Time
+	// Patience is how long to wait before a silent message, for something that
+	// may explain itself.
+	Patience time.Duration
 }
 
 // Receipt is a node's word that it told the owner.
@@ -71,20 +74,17 @@ const (
 const (
 	// turn is how long each node waits for the one before it.
 	turn = 45 * time.Second
-	// again is how often a page repeats until the owner answers.
-	again = 6 * time.Hour
 	// Something that happened long ago is history, not news. This matters
 	// when a node was off or is new.
 	noticeStale = 2 * time.Hour
 	pageStale   = 24 * time.Hour
 	// editEvery keeps a story that grows quickly from flooding the channel.
 	editEvery = 5 * time.Second
-	// repeatStop ends the repetition of something nobody answers.
-	repeatStop = 7 * 24 * time.Hour
 )
 
 // Plan decides what this node does about a subject. rank is its turn: zero
-// for the node that goes first.
+// for the node that goes first. A page is sent once for each alarm. The daily
+// digest has what nobody answered.
 func Plan(now time.Time, s Subject, r Record, receipts []Receipt, rank int) Action {
 	edit := Nothing
 	if len(r.Refs) > 0 && r.Text != s.Text && now.Sub(r.Edited) >= editEvery {
@@ -96,32 +96,22 @@ func Plan(now time.Time, s Subject, r Record, receipts []Receipt, rank int) Acti
 	mine := r.Noticed.Add(time.Duration(rank) * turn)
 
 	if s.Level == judge.Notice {
-		if len(receipts) == 0 && !now.Before(mine) && now.Sub(s.Last) < noticeStale {
+		if len(receipts) == 0 && !now.Before(mine.Add(s.Patience)) && now.Sub(s.Last) < noticeStale {
 			return SendSilent
 		}
 		return edit
 	}
 
-	var (
-		told []string
-		last time.Time
-	)
+	var told []string
+	paged := false
 	for _, receipt := range receipts {
 		if receipt.Level != judge.Page {
 			continue
 		}
 		told = append(told, receipt.Alarms...)
-		if receipt.At.After(last) {
-			last = receipt.At
-		}
+		paged = true
 	}
-	if !subset(s.Alarms, told) || last.IsZero() {
-		if !now.Before(mine) && now.Sub(s.Last) < pageStale {
-			return SendLoud
-		}
-		return edit
-	}
-	if due := last.Add(again + time.Duration(rank)*turn); !now.Before(due) && now.Sub(r.Noticed) < repeatStop {
+	if (!paged || !subset(s.Alarms, told)) && !now.Before(mine) && now.Sub(s.Last) < pageStale {
 		return SendLoud
 	}
 	return edit
