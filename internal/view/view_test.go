@@ -100,8 +100,10 @@ var (
 )
 
 func changed(author fact.Author, class fact.DoorClass, name, digest string, details ...fact.Detail) fact.Fact {
-	return fact.Fact{Kind: fact.DoorChanged, Outcome: fact.Seen, Author: author,
-		Door: &fact.Door{Class: class, Change: fact.Modified, Path: name, After: digest, Details: details}}
+	return fact.Fact{
+		Kind: fact.DoorChanged, Outcome: fact.Seen, Author: author,
+		Door: &fact.Door{Class: class, Change: fact.Modified, Path: name, After: digest, Details: details},
+	}
 }
 
 func TestWhyFindsWhatAPersonWouldAskFor(t *testing.T) {
@@ -331,6 +333,12 @@ func TestShellWord(t *testing.T) {
 	for in, want := range map[string]string{"shop": "shop", "user manager (user 1000)": "'user manager (user 1000)'", "a'b": `'a'\''b'`, "x;y": "'x;y'"} {
 		if got := ShellWord(in); got != want {
 			t.Errorf("%s became %s", in, got)
+		}
+	}
+	for _, in := range []string{"a\nb", "a\x1b[2Jb", "a\x00b", "a\u202eb"} {
+		got := ShellWord(in)
+		if strings.ContainsAny(got, "\n\x1b\x00") || strings.Contains(got, "\u202e") {
+			t.Errorf("%q became %q", in, got)
 		}
 	}
 }

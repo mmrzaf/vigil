@@ -191,7 +191,8 @@ func (d *desk) compareDeeply(ctx context.Context, s streams, host string, conten
 			continue
 		case len(r.Wrong) > 0:
 			for _, name := range r.Wrong {
-				wrong = append(wrong, []string{"!", fact.Plain(name), "is not what " + r.Package + " " + r.Version + " delivers"})
+				about := "is not what " + fact.Plain(r.Package) + " " + fact.Plain(r.Version) + " delivers"
+				wrong = append(wrong, []string{"!", fact.Plain(name), about})
 			}
 		}
 		files += r.Files
@@ -204,7 +205,11 @@ func (d *desk) compareDeeply(ctx context.Context, s streams, host string, conten
 		fmt.Fprint(s.out, table(wrong))
 	}
 	for why, names := range unchecked {
-		fmt.Fprintf(s.out, "Not compared, because %s: %s\n", why, strings.Join(names, ", "))
+		plain := make([]string, len(names))
+		for i, name := range names {
+			plain[i] = fact.Plain(name)
+		}
+		fmt.Fprintf(s.out, "Not compared, because %s: %s\n", fact.Plain(why), strings.Join(plain, ", "))
 	}
 	return nil
 }

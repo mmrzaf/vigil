@@ -362,7 +362,7 @@ func ClassName(class fact.DoorClass) string {
 		fact.LoginRule: "login settings", fact.Units: "systemd units", fact.Jobs: "scheduled jobs",
 		fact.Programs: "programs", fact.Libraries: "library loading", fact.Startup: "shell startup",
 		fact.Deploys: "deployment files", fact.Boot: "boot and kernel settings", fact.Sources: "package sources", fact.Firewall: "firewall",
-		fact.Setuid: "runs as root for everyone", fact.Self: "Vigil's own files", fact.Home: "hidden files in the home of somebody who logs in",
+		fact.Setuid: "runs as root for everyone", fact.Sockets: "guarded sockets", fact.Self: "Vigil's own files", fact.Home: "hidden files in the home of somebody who logs in",
 	}[class]
 }
 
@@ -393,6 +393,7 @@ var powerNames = map[string]string{
 	"sys_ptrace":      "look into other processes",
 	"sys_boot":        "restart the host",
 	"sys_admin":       "administer the system",
+	"sys_time":        "change the clock",
 	"net_admin":       "change the network",
 	"mac_admin":       "change the security policy",
 	"mac_override":    "get around the security policy",

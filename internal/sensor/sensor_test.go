@@ -92,7 +92,8 @@ func TestTheLaptopVouchesForWhereItIs(t *testing.T) {
 		t.Errorf("beside the laptop the owner is %d", got)
 	}
 	// The link itself is a robot with habits of its own.
-	if a := w.kernel.authors[610]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed|kernel.AuthorArriving || w.kernel.services[a.Origin].ID == 0 {
+	if a := w.kernel.authors[610]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed|kernel.AuthorArriving ||
+		w.kernel.services[a.Origin].ID == 0 || w.kernel.services[a.Origin].Reach&(1<<socketNumbers[fact.VigilSock]) == 0 {
 		t.Errorf("the link is %+v", a)
 	}
 	w.exit(610)
@@ -402,8 +403,10 @@ func TestHabitsReachTheKernel(t *testing.T) {
 	if _, ok := w.kernel.programs[key]; !ok {
 		t.Error("the kernel was not told about a program")
 	}
-	w.saw(kernel.Fact{Kind: kernel.FactOutbound, Rule: kernel.RuleOutbound, Author: shop, Outcome: kernel.OutcomeWouldRefuse,
-		Address: netip.MustParseAddrPort("203.0.113.9:443")})
+	w.saw(kernel.Fact{
+		Kind: kernel.FactOutbound, Rule: kernel.RuleOutbound, Author: shop, Outcome: kernel.OutcomeWouldRefuse,
+		Address: netip.MustParseAddrPort("203.0.113.9:443"),
+	})
 	if w.kernel.services[shop.Origin].Flags&kernel.ServiceGoesOut == 0 {
 		t.Error("the kernel was not told that the service goes out")
 	}
@@ -609,11 +612,12 @@ func TestUndo(t *testing.T) {
 	w.write("/etc/passwd", passwd+"y:x:5:5::/:/bin/false\n")
 
 	origin := originName(intruder.Origin)
-	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Until: w.now.Add(-time.Minute)})
+	seen := w.sensor.journal.Head().Seq
+	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Seen: seen, Until: w.now.Add(-time.Minute)})
 	if w.read("/etc/cron.d/job") == "" {
 		t.Fatal("an answer that came too late was carried out")
 	}
-	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Until: w.now.Add(time.Hour)})
+	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Seen: seen, Until: w.now.Add(time.Hour)})
 	if got := w.read("/root/.ssh/authorized_keys"); got != "" {
 		t.Errorf("the key is still there: %q", got)
 	}
@@ -631,6 +635,29 @@ func TestUndo(t *testing.T) {
 	}
 	if f := w.one(fact.StoryUndone); !strings.Contains(f.Text, "/etc/passwd (changed again since)") || f.Author.Origin != origin {
 		t.Errorf("recorded %q by %+v", f.Text, f.Author)
+	}
+}
+
+func TestUndoOnlyPutsBackWhatWasSeen(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	intruder := w.stranger()
+	w.pass(11 * time.Minute)
+	change := func(name string) {
+		w.write(name, "* * * * * root /tmp/x\n")
+		w.saw(door(intruder, kernel.DoorOpened, 2, kernel.OutcomeWouldRefuse, name, ""))
+		w.pass(time.Second)
+	}
+	change("/etc/cron.d/seen")
+	seen := w.sensor.journal.Head().Seq
+	change("/etc/cron.d/later")
+	origin := originName(intruder.Origin)
+	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Seen: seen, Until: w.now.Add(time.Hour)})
+	if _, err := os.Stat(filepath.Join(w.root, "/etc/cron.d/seen")); err == nil {
+		t.Error("a change the owner saw was not put back")
+	}
+	if _, err := os.Stat(filepath.Join(w.root, "/etc/cron.d/later")); err != nil {
+		t.Error("a change the owner had not seen was put back")
 	}
 }
 
@@ -839,6 +866,73 @@ func TestAnOrderlyStopIsSignedAndSaved(t *testing.T) {
 	}
 }
 
+func TestAClosedKernelFeedStopsCleanly(t *testing.T) {
+	w := newWorld(t).start()
+	facts := make(chan kernel.Fact)
+	done := make(chan error, 1)
+	go func() {
+		done <- w.sensor.Run(context.Background(), facts, make(chan docker.Event))
+	}()
+	close(facts)
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "kernel stopped reporting") {
+			t.Errorf("Run returned %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sensor did not stop")
+	}
+	if w.kernel.beats != 0 {
+		t.Error("the rules were not let go")
+	}
+	w.one(fact.SensorStopping)
+}
+
+func TestSkippedFactsAreReported(t *testing.T) {
+	w := newWorld(t).start()
+	w.pass(time.Second)
+	w.kernel.skipped = map[uint64]uint64{42: 5}
+	w.pass(11 * time.Second)
+	blind := w.of(fact.SensorBlind)
+	if len(blind) != 1 || blind[0].Count != 5 || !strings.Contains(blind[0].Text, "reports at once") {
+		t.Fatalf("recorded %+v", blind)
+	}
+	w.pass(11 * time.Second)
+	if len(w.of(fact.SensorBlind)) != 1 {
+		t.Error("the same skipped facts were reported twice")
+	}
+	w.kernel.skipped = map[uint64]uint64{42: 8}
+	w.pass(11 * time.Second)
+	blind = w.of(fact.SensorBlind)
+	if len(blind) != 2 || blind[1].Count != 3 {
+		t.Errorf("recorded %+v", blind)
+	}
+}
+
+func TestASocketKeepsItsClassWhenRenamed(t *testing.T) {
+	w := newWorld(t)
+	w.must(os.MkdirAll(filepath.Join(w.root, "run"), 0o755))
+	path := filepath.Join(w.root, "run", "docker.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	w.start()
+	key, ok := w.sensor.inodeOf("/run/docker.sock")
+	if !ok {
+		t.Fatal("the socket has no inode")
+	}
+	if got := w.kernel.sockets[key]; got != socketNumbers[fact.Docker] {
+		t.Fatalf("the socket is class %d", got)
+	}
+	w.must(os.Rename(path, filepath.Join(w.root, "run", "moved.sock")))
+	w.must(w.sensor.pushSockets())
+	if got := w.kernel.sockets[key]; got != socketNumbers[fact.Docker] {
+		t.Errorf("after a rename the socket is class %d", got)
+	}
+}
+
 func TestSocketsKnowWhoCalls(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "s.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: name, Net: "unix"})
@@ -921,8 +1015,10 @@ func TestTheInventoryIsWrittenWhenItChanges(t *testing.T) {
 }
 
 func start(author kernel.Author, program string, reasons, phase uint32) kernel.Fact {
-	return kernel.Fact{Kind: kernel.FactProgram, Author: author, Path: program, Detail: reasons, Service: phase, Rule: kernel.RuleProgram,
-		Outcome: kernel.OutcomeWouldRefuse}
+	return kernel.Fact{
+		Kind: kernel.FactProgram, Author: author, Path: program, Detail: reasons, Service: phase, Rule: kernel.RuleProgram,
+		Outcome: kernel.OutcomeWouldRefuse,
+	}
 }
 
 // A service that never needed a shell while it ran is how most break-ins are
@@ -954,8 +1050,10 @@ func TestAProgramSetuidAnywhereIsTold(t *testing.T) {
 	w.enrol()
 	shop := kernel.Author{Kind: kernel.AuthorService, Origin: w.group("system.slice/shop.service")}
 	w.pass(3 * time.Second)
-	w.saw(kernel.Fact{Kind: kernel.FactDoor, Author: shop, Outcome: kernel.OutcomeWouldRefuse, Rule: kernel.RuleDoors,
-		Detail: kernel.DoorMode, Path: "/var/lib", Name: "tool"})
+	w.saw(kernel.Fact{
+		Kind: kernel.FactDoor, Author: shop, Outcome: kernel.OutcomeWouldRefuse, Rule: kernel.RuleDoors,
+		Detail: kernel.DoorMode, Path: "/var/lib", Name: "tool",
+	})
 	w.pass(time.Second)
 	f := w.one(fact.DoorChanged)
 	if f.Door.Class != fact.Setuid || f.Door.Path != "/var/lib/tool" || judge.Of(f).Verdict != judge.Page {
@@ -1016,8 +1114,10 @@ func TestAProof(t *testing.T) {
 	w.write("/usr/sbin/nginx", "nginx")
 	w.write("/var/lib/dpkg/info/nginx.md5sums", "ee434023cf89d7dfb21f63d64f0f9d74  usr/sbin/nginx\n")
 	shop := "/system.slice/docker-" + strings.Repeat("c", 64) + ".scope"
-	w.docker.containers[strings.Repeat("c", 64)] = docker.Container{ID: strings.Repeat("c", 64), Service: "shop", Lasting: true, Image: "shop:1",
-		ImageID: "sha256:1", Started: w.now.Add(-time.Hour)}
+	w.docker.containers[strings.Repeat("c", 64)] = docker.Container{
+		ID: strings.Repeat("c", 64), Service: "shop", Lasting: true, Image: "shop:1",
+		ImageID: "sha256:1", Started: w.now.Add(-time.Hour),
+	}
 	w.group(shop)
 	w.start()
 	w.enrol()

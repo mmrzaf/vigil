@@ -190,6 +190,55 @@ func TestARecoveryCodeIsKeptForTheSameHost(t *testing.T) {
 	}
 }
 
+// The remote report can suggest a key and a place, but the laptop signs
+// neither until the owner confirms them for this host.
+func TestEnrollingDoesNotTrustTheServersSuggestion(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := "ssh-ed25519 eA== laptop link"
+	report := Report{
+		Sensor: identity.OfPrivate(key), Node: identity.OfPrivate(key),
+		Yours: "SHA256:" + strings.Repeat("A", 43), Address: "203.0.113.9",
+		Keys: []SetupKey{{Account: "root", Fingerprint: "SHA256:" + strings.Repeat("A", 43), Comment: "laptop"}},
+	}
+	answers, err := welcomeAnswers("web-1", report, link, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range answers {
+		if a.Kind == answer.ApproveKey && a.Key == report.Yours {
+			t.Error("a remote-reported key was approved")
+		}
+		if a.Kind == answer.ApprovePlace {
+			t.Error("a remote-reported place was approved")
+		}
+		if a.Kind == answer.ApproveKey && a.Role == answer.Laptop && a.Host != "web-1" {
+			t.Errorf("the link key is approved for %q", a.Host)
+		}
+	}
+}
+
+func TestALinkKeyIsOnePlainLine(t *testing.T) {
+	one := "ssh-ed25519 eA== laptop link\n"
+	if got, ok := plainKeyLine(one); !ok || got != strings.TrimSpace(one) {
+		t.Errorf("one key line: %q, %v", got, ok)
+	}
+	base := "ssh-ed25519 eA== laptop link"
+	for _, text := range []string{
+		base + "\nssh-ed25519 eA== other key",
+		base + "\rstuff",
+		base + "\x1b[2J",
+		base + "'",
+		"restrict " + base,
+	} {
+		if got, ok := plainKeyLine(text); ok {
+			t.Errorf("%q was accepted as %q", text, got)
+		}
+	}
+}
+
 // A rule is said to be set when the host has said so, and not before.
 func TestARuleIsSetWhenTheHostSaysSo(t *testing.T) {
 	said := func(author fact.AuthorKind, rule fact.Rule, text string) view.Line {

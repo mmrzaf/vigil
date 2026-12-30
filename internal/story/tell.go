@@ -60,12 +60,14 @@ func (s *Story) strangerTitle() string {
 }
 
 // staying are the doors that let someone come back.
-var staying = []fact.DoorClass{fact.Keys, fact.Accounts, fact.Sudo, fact.LoginRule, fact.Units, fact.Jobs, fact.Startup, fact.Libraries, fact.Setuid}
+var staying = []fact.DoorClass{fact.Keys, fact.Accounts, fact.Sudo, fact.LoginRule, fact.Units, fact.Jobs, fact.Startup, fact.Libraries, fact.Setuid, fact.Sockets}
 
 func (s *Story) serviceTitle() string {
 	name := show(s.Author.Name)
-	for _, code := range []string{"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "service-gave-control",
-		"foreign-program", "program-on-network", "new-port-of-service", "first-shell", "new-behavior-refused"} {
+	for _, code := range []string{
+		"shell-on-network", "vigil-attacked", "service-changed-door", "service-wants-control", "service-gave-control",
+		"foreign-program", "program-on-network", "new-port-of-service", "first-shell", "new-behavior-refused",
+	} {
 		if !slices.ContainsFunc(s.Reasons, func(r Reason) bool { return r.Code == code }) {
 			continue
 		}

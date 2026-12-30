@@ -102,10 +102,10 @@ func runShow(ctx context.Context, args []string, s streams) error {
 }
 
 func printStory(out io.Writer, s *story.Story, words string, zone *time.Location) {
-	fmt.Fprintf(out, "%s %s · %s\n", s.Mark(), s.Host, s.Title())
+	fmt.Fprintf(out, "%s %s · %s\n", s.Mark(), fact.Plain(s.Host), s.Title())
 	fmt.Fprintf(out, "%s, by %s\n\n", s.Began.In(zone).Format("Monday 2 January")+", "+s.When(zone), story.Who(s.Author))
 	if words != "" {
-		fmt.Fprintf(out, "%s\n\n", words)
+		fmt.Fprintf(out, "%s\n\n", plainLines(words))
 	}
 	for _, m := range s.Moments {
 		fmt.Fprintf(out, "  %s  %s\n", m.At.In(zone).Format("15:04:05"), m.Line())
@@ -133,6 +133,15 @@ func printStory(out io.Writer, s *story.Story, words string, zone *time.Location
 			fmt.Fprintf(out, "\nIf it is what deploys your containers, say so once and its deploys no longer ring:\n  vigil deployer %s %s\n", s.Host, view.ShellWord(serviceOf(s.Author)))
 		}
 	}
+}
+
+// plainLines makes text from outside safe to print while keeping its lines.
+func plainLines(text string) string {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for i := range lines {
+		lines[i] = fact.Plain(lines[i])
+	}
+	return strings.Join(lines, "\n")
 }
 
 // chainOf shows how an action came about, from the first process to the last.
@@ -233,7 +242,7 @@ func printLines(out io.Writer, lines []view.Line, zone *time.Location, withHost 
 		}
 		where := ""
 		if withHost {
-			where = line.Host + "  "
+			where = fact.Plain(line.Host) + "  "
 		}
 		text := story.Say(line.Fact)
 		if line.Fact.Count > 1 && line.Fact.Kind != fact.LoginsFailed && line.Fact.Kind != fact.SensorBlind {
@@ -283,7 +292,7 @@ func runWhy(ctx context.Context, args []string, s streams) error {
 		return encode(s.out, found)
 	}
 	if len(found) == 0 {
-		fmt.Fprintf(s.out, "Nothing is recorded about %s. It has not changed since Vigil came, or Vigil does not watch it.\n", words[0])
+		fmt.Fprintf(s.out, "Nothing is recorded about %s. It has not changed since Vigil came, or Vigil does not watch it.\n", fact.Plain(words[0]))
 		return nil
 	}
 	// The last one is the answer; the rest is its history.
@@ -294,7 +303,7 @@ func runWhy(ctx context.Context, args []string, s streams) error {
 		}
 	}
 	at := last.At.In(d.cfg.Zone)
-	fmt.Fprintf(s.out, "%s\n%s, %s, by %s\n", story.Say(last.Fact), last.Host, at.Format("Monday 2 January 2006 15:04"), describeAuthor(last.Fact.Author))
+	fmt.Fprintf(s.out, "%s\n%s, %s, by %s\n", story.Say(last.Fact), fact.Plain(last.Host), at.Format("Monday 2 January 2006 15:04"), describeAuthor(last.Fact.Author))
 	if chain := chainOf(last.Fact); chain != "" {
 		fmt.Fprintf(s.out, "%s\n", chain)
 	}
@@ -477,6 +486,6 @@ func printHabits(out io.Writer, items []view.HabitItem) {
 			state = "  allowed by you"
 		case habit.Learned:
 		}
-		fmt.Fprintf(out, "  %-52s %s%s\n", fact.Plain(view.Explain(item.Habit)), item.Habit, state)
+		fmt.Fprintf(out, "  %-52s %s%s\n", fact.Plain(view.Explain(item.Habit)), fact.Plain(item.Habit.String()), state)
 	}
 }

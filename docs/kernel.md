@@ -53,7 +53,7 @@ A door is found in four ways, because a file can be reached in more than one:
 - **By inode** (`doors`): the file itself, so that another link to it changes nothing.
 - **By tree** (`trees`): folders in which no service has any business, however deep, such as `/usr`. This walks up to the root, so it is only asked about what restricted services change.
 
-Making a hard link to a door counts as changing it. Folders with doors anywhere below them (`above`) cannot be moved or replaced by a service.
+Making a hard link to a door counts as changing it. Folders with doors anywhere below them (`above`) cannot be moved or replaced by a service. Vigil's own private files (`self`) cannot be read by services either; the node may read what it keeps, and the owner and the system read everything.
 
 A door's value can carry the number of the only service that runs the program behind it. That service may change it, because it gains nothing by it. The node's folder carries the node's number in the same way.
 

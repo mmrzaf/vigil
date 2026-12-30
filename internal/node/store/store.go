@@ -196,7 +196,8 @@ type Taken struct {
 
 // Take adds entries that continue a journal. Every entry is checked, whoever
 // brought it. restart allows a gap, for when the entries in between no longer
-// exist anywhere.
+// exist anywhere. Entries that fill an older gap are taken too, so a peer
+// cannot make a valid range disappear by offering a tail first.
 func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Signed, restart bool) (Taken, error) {
 	var taken Taken
 	err := s.within(ctx, func(tx *sql.Tx) error {
@@ -210,41 +211,75 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 			return fmt.Errorf("add entries: %w", err)
 		}
 		defer insert.Close()
-		for _, signed := range offered {
-			entry, next, err := journal.Follow(id, head, signed)
-			if errors.Is(err, journal.ErrGap) && restart {
-				entry, next, err = journal.Follow(id, journal.Head{}, signed)
-				restart = false
+		for i, signed := range offered {
+			entry, err := journal.Open(id, signed)
+			if err != nil {
+				return err
 			}
-			switch {
-			case errors.Is(err, journal.ErrDuplicate):
-				// An old number is only harmless with the old content.
-				same, err := isKnown(ctx, tx, id, entry.Seq, signed.Hash())
-				if err != nil {
+			hash := signed.Hash()
+			if entry.Seq > head.Seq {
+				_, next, err := journal.Follow(id, head, signed)
+				if errors.Is(err, journal.ErrGap) && restart && i == 0 {
+					_, next, err = journal.Follow(id, journal.Head{}, signed)
+					restart = false
+				}
+				switch {
+				case errors.Is(err, journal.ErrGap):
+					taken.Missing = true
+					taken.Head = head
+					return nil
+				case errors.Is(err, journal.ErrForked):
+					taken.Forked = &signed
+					taken.Head = head
+					return nil
+				case err != nil:
 					return err
 				}
-				if !same {
+				if _, err := insert.ExecContext(ctx, string(id), int64(entry.Seq), entry.At.UnixNano(), signed.Payload, signed.Signature, next.Hash[:]); err != nil {
+					return fmt.Errorf("add an entry: %w", err)
+				}
+				head = next
+				taken.Added++
+				continue
+			}
+			// At or below the end: an old number is only harmless with the
+			// old content. A missing one is either older than what was kept
+			// or fills a gap; either way it must fit its neighbours.
+			known, ok, err := storedHash(ctx, tx, id, entry.Seq)
+			if err != nil {
+				return err
+			}
+			if ok {
+				if known != hash {
 					taken.Forked = &signed
 					taken.Head = head
 					return nil
 				}
 				continue
-			case errors.Is(err, journal.ErrGap):
-				taken.Missing = true
-				taken.Head = head
-				return nil
-			case errors.Is(err, journal.ErrForked):
+			}
+			if entry.Seq > 1 && !entry.Resumes {
+				prev, ok, err := storedHash(ctx, tx, id, entry.Seq-1)
+				if err != nil {
+					return err
+				}
+				if ok && entry.Prev != prev {
+					taken.Forked = &signed
+					taken.Head = head
+					return nil
+				}
+			}
+			next, ok, err := storedEntry(ctx, tx, id, entry.Seq+1)
+			if err != nil {
+				return err
+			}
+			if ok && !next.Resumes && next.Prev != hash {
 				taken.Forked = &signed
 				taken.Head = head
 				return nil
-			case err != nil:
-				return err
 			}
-			hash := next.Hash
 			if _, err := insert.ExecContext(ctx, string(id), int64(entry.Seq), entry.At.UnixNano(), signed.Payload, signed.Signature, hash[:]); err != nil {
 				return fmt.Errorf("add an entry: %w", err)
 			}
-			head = next
 			taken.Added++
 		}
 		taken.Head = head
@@ -259,18 +294,34 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 	return taken, nil
 }
 
-// isKnown reports whether an entry is the one the store has under its number.
-// One the store no longer has, or never had, passes.
-func isKnown(ctx context.Context, tx *sql.Tx, id identity.ID, seq uint64, hash journal.Hash) (bool, error) {
+// storedHash returns the hash the store has under a number, and whether it
+// has an entry there.
+func storedHash(ctx context.Context, tx *sql.Tx, id identity.ID, seq uint64) (journal.Hash, bool, error) {
 	var known []byte
 	err := tx.QueryRowContext(ctx, "SELECT hash FROM entries WHERE journal = ? AND seq = ?", string(id), int64(seq)).Scan(&known)
 	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil
+		return journal.Hash{}, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("compare an entry: %w", err)
+		return journal.Hash{}, false, fmt.Errorf("compare an entry: %w", err)
 	}
-	return journal.Hash(known) == hash, nil
+	return journal.Hash(known), true, nil
+}
+
+func storedEntry(ctx context.Context, tx *sql.Tx, id identity.ID, seq uint64) (journal.Entry, bool, error) {
+	var payload []byte
+	err := tx.QueryRowContext(ctx, "SELECT payload FROM entries WHERE journal = ? AND seq = ?", string(id), int64(seq)).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return journal.Entry{}, false, nil
+	}
+	if err != nil {
+		return journal.Entry{}, false, fmt.Errorf("compare an entry: %w", err)
+	}
+	var entry journal.Entry
+	if err := json.Unmarshal(payload, &entry); err != nil {
+		return journal.Entry{}, false, fmt.Errorf("read an entry: %w", err)
+	}
+	return entry, true, nil
 }
 
 func headIn(ctx context.Context, tx *sql.Tx, id identity.ID) (journal.Head, error) {

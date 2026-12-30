@@ -197,6 +197,15 @@ var fixedDoors = []Door{
 	{Path: "/var/lib/vigil/node", Class: fact.Self, Folder: true, Unwatched: true},
 	{Path: "/var/lib/vigil/node/journal", Class: fact.Self, Folder: true, Unwatched: true},
 	{Path: "/usr/bin/vigil", Class: fact.Self},
+	{Path: "/run/vigil", Class: fact.Self, Folder: true},
+	{Path: "/run/vigil-recover", Class: fact.Self, Folder: true},
+	{Path: "/run/vigil-node", Class: fact.Self, Folder: true, Unwatched: true},
+	{Path: "/sys/fs/bpf/vigil", Class: fact.Self, Folder: true, Unwatched: true},
+
+	// A socket that controls the host can be replaced by another one.
+	{Path: "/run/docker.sock", Class: fact.Sockets},
+	{Path: "/run/containerd/containerd.sock", Class: fact.Sockets},
+	{Path: "/run/dbus/system_bus_socket", Class: fact.Sockets},
 
 	// Everything else in /etc is recorded, so that "who changed this" has an
 	// answer, and never refused.

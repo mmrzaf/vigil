@@ -44,18 +44,24 @@ var (
 )
 
 func strangerLogin() fact.Fact {
-	return fact.Fact{Kind: fact.LoginStarted, Author: stranger, Outcome: fact.Seen,
-		Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Key: "SHA256:x", Method: "publickey", Why: fact.UnknownKey}}
+	return fact.Fact{
+		Kind: fact.LoginStarted, Author: stranger, Outcome: fact.Seen,
+		Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Key: "SHA256:x", Method: "publickey", Why: fact.UnknownKey},
+	}
 }
 
 func sudo(who fact.Author, outcome fact.Outcome) fact.Fact {
-	return fact.Fact{Kind: fact.ProgramStarted, Author: who, Outcome: outcome, Rule: fact.RuleStranger,
-		Program: &fact.Program{Path: "/usr/bin/sudo", Args: []string{"sudo", "-i"}, Reasons: []fact.Reason{fact.GainsRoot}}}
+	return fact.Fact{
+		Kind: fact.ProgramStarted, Author: who, Outcome: outcome, Rule: fact.RuleStranger,
+		Program: &fact.Program{Path: "/usr/bin/sudo", Args: []string{"sudo", "-i"}, Reasons: []fact.Reason{fact.GainsRoot}},
+	}
 }
 
 func addKey(who fact.Author, outcome fact.Outcome) fact.Fact {
-	f := fact.Fact{Kind: fact.DoorChanged, Author: who, Outcome: outcome, Rule: fact.RuleStranger,
-		Door: &fact.Door{Class: fact.Keys, Change: fact.Modified, Path: "/root/.ssh/authorized_keys"}}
+	f := fact.Fact{
+		Kind: fact.DoorChanged, Author: who, Outcome: outcome, Rule: fact.RuleStranger,
+		Door: &fact.Door{Class: fact.Keys, Change: fact.Modified, Path: "/root/.ssh/authorized_keys"},
+	}
 	if outcome != fact.Refused {
 		f.Door.Details = []fact.Detail{{Change: fact.Added, What: fact.KeyDetail, Name: "ops@box", Extra: "root"}}
 	}
@@ -63,8 +69,10 @@ func addKey(who fact.Author, outcome fact.Outcome) fact.Fact {
 }
 
 func networkShell(outcome fact.Outcome) fact.Fact {
-	return fact.Fact{Kind: fact.ProgramStarted, Author: shop, Outcome: outcome, Rule: fact.RuleShell,
-		Program: &fact.Program{Path: "/bin/sh", Args: []string{"sh", "-i"}, Reasons: []fact.Reason{fact.NewProgram, fact.OnNetwork}}}
+	return fact.Fact{
+		Kind: fact.ProgramStarted, Author: shop, Outcome: outcome, Rule: fact.RuleShell,
+		Program: &fact.Program{Path: "/bin/sh", Args: []string{"sh", "-i"}, Reasons: []fact.Reason{fact.NewProgram, fact.OnNetwork}},
+	}
 }
 
 func check(t *testing.T, s *Story, want string) {
@@ -100,8 +108,10 @@ vigil show ID`)
 }
 
 func TestTheOwnerInANewPlace(t *testing.T) {
-	login := fact.Fact{Kind: fact.LoginStarted, Author: unconfirmed,
-		Login: &fact.Login{User: "deploy", Address: "198.51.100.7", KeyName: "laptop", Method: "publickey", Why: fact.UnknownPlace}}
+	login := fact.Fact{
+		Kind: fact.LoginStarted, Author: unconfirmed,
+		Login: &fact.Login{User: "deploy", Address: "198.51.100.7", KeyName: "laptop", Method: "publickey", Why: fact.UnknownPlace},
+	}
 	teller := newTeller()
 	s := teller.tell(login)
 	check(t, s, `
@@ -155,8 +165,10 @@ vigil show ID`)
 }
 
 func TestADeployIsAQuietStory(t *testing.T) {
-	s := newTeller().tell(fact.Fact{Kind: fact.ContainerStarted, Author: pipeline, Outcome: fact.Seen,
-		Container: &fact.Container{Name: "shop", Image: "shop:1.4.2", ImageID: "b", Previous: "a", Revision: "0123456789abcdef"}})
+	s := newTeller().tell(fact.Fact{
+		Kind: fact.ContainerStarted, Author: pipeline, Outcome: fact.Seen,
+		Container: &fact.Container{Name: "shop", Image: "shop:1.4.2", ImageID: "b", Previous: "a", Revision: "0123456789abcdef"},
+	})
 	if s.Verdict != judge.Quiet || s.Title() != "Deployed shop" {
 		t.Errorf("%s, %s", s.Verdict, s.Title())
 	}
@@ -166,9 +178,13 @@ func TestADeployIsAQuietStory(t *testing.T) {
 }
 
 func TestSomethingNobodySaw(t *testing.T) {
-	check(t, newTeller().tell(fact.Fact{Kind: fact.DoorChanged, Author: nobody, Loose: true, Outcome: fact.Seen,
-		Door: &fact.Door{Class: fact.Accounts, Change: fact.Modified, Path: "/etc/passwd",
-			Details: []fact.Detail{{Change: fact.Added, What: fact.AccountDetail, Name: "support", Extra: "root rights"}}}}), `
+	check(t, newTeller().tell(fact.Fact{
+		Kind: fact.DoorChanged, Author: nobody, Loose: true, Outcome: fact.Seen,
+		Door: &fact.Door{
+			Class: fact.Accounts, Change: fact.Modified, Path: "/etc/passwd",
+			Details: []fact.Detail{{Change: fact.Added, What: fact.AccountDetail, Name: "support", Extra: "root rights"}},
+		},
+	}), `
 🔴 web-1 · Something changed while nobody was watching
 Added account support (root rights).
 14:32
@@ -210,6 +226,38 @@ func TestTroubleAllDayIsOneStoryUntilAnswered(t *testing.T) {
 	teller.engine.Answer("web-1", first.ID, answer.Reply{Kind: answer.Intruder, At: teller.at, Seen: first.LastSeq})
 	if teller.tell(networkShell(fact.Refused)) == first {
 		t.Error("an attempt after the answer went into the answered story")
+	}
+}
+
+// An answer covers only what the owner had seen. A replay of an earlier
+// entry belongs to the answered story, not to a new one.
+func TestAnAnsweredStoryKeepsWhatWasAlreadySeen(t *testing.T) {
+	teller := newTeller()
+	contract := func(path string) fact.Fact {
+		return fact.Fact{
+			Kind: fact.ProgramStarted, Author: shop, Outcome: fact.Refused, Rule: fact.RuleProgram,
+			Program: &fact.Program{Path: path, Reasons: []fact.Reason{fact.NewProgram}},
+		}
+	}
+	first := teller.tell(networkShell(fact.Refused), contract("/usr/bin/curl"))
+	changed := teller.engine.Answer("web-1", first.ID, answer.Reply{Kind: answer.Intruder, At: teller.at, Seen: 1})
+	if len(changed) != 2 {
+		t.Fatalf("%d stories changed", len(changed))
+	}
+	later := changed[1]
+	replay := teller.engine.Add("web-1", 1, teller.at, networkShell(fact.Refused))
+	if replay != first {
+		t.Fatalf("a replay of the answer went to %v", replay)
+	}
+	if len(teller.engine.stories) != 2 || len(first.Moments) != 1 || first.Moments[0].Times != 1 || len(later.Moments) != 1 {
+		t.Errorf("stories are %d, first %+v, later %+v", len(teller.engine.stories), first.Moments, later.Moments)
+	}
+	// A single answered trouble story does not become new for what it covered.
+	single := newTeller()
+	one := single.tell(networkShell(fact.Refused))
+	single.engine.Answer("web-1", one.ID, answer.Reply{Kind: answer.Mine, At: single.at, Seen: 1})
+	if got := single.engine.Add("web-1", 1, single.at, networkShell(fact.Refused)); got != one || len(single.engine.stories) != 1 {
+		t.Errorf("a replay became a new story: %v", got)
 	}
 }
 
@@ -369,10 +417,14 @@ func TestForgettingOldStories(t *testing.T) {
 
 // A shell that got through does not make a change that was refused happen.
 func TestATitleSaysWhatHappenedToWhatItNames(t *testing.T) {
-	shell := fact.Fact{Kind: fact.ProgramStarted, Author: shop, Outcome: fact.Seen, Rule: fact.RuleProgram,
-		Program: &fact.Program{Path: "/usr/bin/dash", Reasons: []fact.Reason{fact.NewProgram}}}
-	job := fact.Fact{Kind: fact.DoorChanged, Author: shop, Outcome: fact.Refused, Rule: fact.RuleDoors,
-		Door: &fact.Door{Class: fact.Jobs, Change: fact.Added, Path: "/etc/cron.d/x"}}
+	shell := fact.Fact{
+		Kind: fact.ProgramStarted, Author: shop, Outcome: fact.Seen, Rule: fact.RuleProgram,
+		Program: &fact.Program{Path: "/usr/bin/dash", Reasons: []fact.Reason{fact.NewProgram}},
+	}
+	job := fact.Fact{
+		Kind: fact.DoorChanged, Author: shop, Outcome: fact.Refused, Rule: fact.RuleDoors,
+		Door: &fact.Door{Class: fact.Jobs, Change: fact.Added, Path: "/etc/cron.d/x"},
+	}
 	if got := newTeller().tell(shell, job).Title(); got != "shop was kept from changing the host" {
 		t.Errorf("refused: %q", got)
 	}

@@ -96,6 +96,9 @@ const (
 // other classes are the sensor's to number, up to 31.
 const DoorConfig uint32 = 1
 
+// DoorSelf is the class of Vigil's own files.
+const DoorSelf uint32 = 15
+
 const (
 	doorClassBits = 8
 	// TreeHidden is added to a tree's class when only hidden entries count.

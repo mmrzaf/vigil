@@ -21,6 +21,7 @@ import (
 	"github.com/mmrzaf/vigil/internal/fact"
 	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
+	"github.com/mmrzaf/vigil/internal/judge"
 	"github.com/mmrzaf/vigil/internal/node/store"
 	"github.com/mmrzaf/vigil/internal/pager"
 	"github.com/mmrzaf/vigil/internal/story"
@@ -315,8 +316,10 @@ func (f *fleet) expect(want ...string) {
 	}
 }
 
-var intruder = fact.Fact{Kind: fact.LoginStarted, Author: fact.Author{Kind: fact.Stranger, Origin: "9"}, Outcome: fact.Seen,
-	Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", Why: fact.UnknownKey}}
+var intruder = fact.Fact{
+	Kind: fact.LoginStarted, Author: fact.Author{Kind: fact.Stranger, Origin: "9"}, Outcome: fact.Seen,
+	Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", Why: fact.UnknownKey},
+}
 
 func TestTheHostTellsTheOwnerOnce(t *testing.T) {
 	t.Parallel()
@@ -384,8 +387,10 @@ func TestANodeRemembersAfterARestart(t *testing.T) {
 	f.live(10 * time.Minute)
 	f.expect("web-1 loud: 🔴 web-1 · A stranger logged in")
 	// The same login goes on in the same story, and the same message.
-	f.happens("web-1", fact.Fact{Kind: fact.ProgramStarted, Author: intruder.Author, Outcome: fact.Refused, Rule: fact.RuleStranger,
-		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}}})
+	f.happens("web-1", fact.Fact{
+		Kind: fact.ProgramStarted, Author: intruder.Author, Outcome: fact.Refused, Rule: fact.RuleStranger,
+		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}},
+	})
 	f.live(time.Minute)
 	if n := len(f.member("web-1").node.engine.All()); n != 1 {
 		t.Errorf("one login is %d stories", n)
@@ -405,6 +410,29 @@ func TestASensorThatWasSilenced(t *testing.T) {
 	f.live(time.Minute)
 	f.expect("web-1 loud: ✅ web-1 · Back")
 	f.live(2 * time.Hour)
+	f.live(5*time.Minute, "web-1")
+	f.expect("web-1 loud: ✅ web-1 · Back", "web-1 loud: 🔴 web-1 · Vigil was silenced")
+}
+
+// A receipt from an earlier silence on another node with a clock far ahead
+// says nothing about the next silence.
+func TestAnOldSilenceReceiptDoesNotCoverANewSilence(t *testing.T) {
+	t.Parallel()
+	f := newFleet(t, "web-1", "db-1")
+	f.live(time.Minute)
+	f.live(4*time.Minute, "web-1")
+	f.expect("web-1 loud: 🔴 web-1 · Vigil was silenced")
+	db := f.member("db-1").node
+	quiet := db.silences["web-1"]
+	if quiet == nil {
+		t.Fatal("there is no silence to remember")
+	}
+	db.receipts[quiet.key] = append(db.receipts[quiet.key], pager.Receipt{
+		Key: quiet.key, Level: judge.Page, Alarms: []string{"silent"}, At: f.now.Add(24 * time.Hour),
+	})
+	f.live(20*time.Minute, "web-1")
+	f.live(time.Minute)
+	f.expect("web-1 loud: ✅ web-1 · Back")
 	f.live(5*time.Minute, "web-1")
 	f.expect("web-1 loud: ✅ web-1 · Back", "web-1 loud: 🔴 web-1 · Vigil was silenced")
 }
@@ -455,8 +483,10 @@ func TestWordsComeAfterTheMessage(t *testing.T) {
 		t.Errorf("the model was asked %d times about the same story", n)
 	}
 	// More happened, so the words no longer tell it all.
-	f.happens("web-1", fact.Fact{Kind: fact.ProgramStarted, Author: intruder.Author, Outcome: fact.Refused, Rule: fact.RuleStranger,
-		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}}})
+	f.happens("web-1", fact.Fact{
+		Kind: fact.ProgramStarted, Author: intruder.Author, Outcome: fact.Refused, Rule: fact.RuleStranger,
+		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}},
+	})
 	f.live(10 * time.Second)
 	if n := len(f.chat.messages); n != 2 || strings.Contains(f.chat.messages[1].Text, "Somebody without") {
 		t.Errorf("%d messages, the last with old words: %q", n, f.chat.messages[n-1].Text)
@@ -553,8 +583,10 @@ func TestWhatNobodyAnsweredComesBackOnceADay(t *testing.T) {
 func TestTheOwnerInANewPlace(t *testing.T) {
 	t.Parallel()
 	author := fact.Author{Kind: fact.Stranger, Name: "laptop", Origin: "9"}
-	arrives := fact.Fact{Kind: fact.LoginStarted, Author: author, Outcome: fact.Seen,
-		Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", KeyName: "laptop", Why: fact.UnknownPlace}}
+	arrives := fact.Fact{
+		Kind: fact.LoginStarted, Author: author, Outcome: fact.Seen,
+		Login: &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", KeyName: "laptop", Why: fact.UnknownPlace},
+	}
 	confirmed := arrives
 	confirmed.Author.Kind = fact.Owner
 	confirmed.Login = &fact.Login{User: "deploy", Address: "203.0.113.9", Method: "publickey", Key: "SHA256:x", KeyName: "laptop", Why: fact.BesideLaptop}
@@ -572,8 +604,10 @@ func TestTheOwnerInANewPlace(t *testing.T) {
 	alone.expect("web-1 silent: 🟠 web-1 · Was this you?")
 
 	root := newFleet(t, "web-1", "laptop")
-	root.happens("web-1", arrives, fact.Fact{Kind: fact.ProgramStarted, Author: author, Outcome: fact.WouldRefuse, Rule: fact.RuleStranger,
-		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}}})
+	root.happens("web-1", arrives, fact.Fact{
+		Kind: fact.ProgramStarted, Author: author, Outcome: fact.WouldRefuse, Rule: fact.RuleStranger,
+		Program: &fact.Program{Path: "/usr/bin/sudo", Reasons: []fact.Reason{fact.GainsRoot}},
+	})
 	root.live(10 * time.Second)
 	root.expect("web-1 loud: 🔴 web-1 · Your key is being used to take over")
 }

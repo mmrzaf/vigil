@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -193,6 +194,7 @@ func (n *Node) send(ctx context.Context, s pager.Subject, record *pager.Record, 
 
 // silence is a host nobody hears from.
 type silence struct {
+	key       string
 	since     time.Time
 	stopped   bool
 	reachable bool
@@ -245,8 +247,10 @@ func (n *Node) listen() {
 	isolated := n.isIsolated()
 	for name, host := range n.Book().Hosts {
 		heard, stopping := n.started, false
+		key := silenceKey(name, 0, time.Time{})
 		if posted, ok := n.board.Latest(host.Sensor); ok {
 			heard, stopping = posted.Arrived, posted.Statement.Stopping
+			key = silenceKey(name, posted.Statement.Head.Seq, posted.Statement.At)
 		}
 		limit := quietAfter
 		if stopping {
@@ -268,13 +272,16 @@ func (n *Node) listen() {
 			continue
 		}
 		if quiet == nil || !quiet.back.IsZero() {
-			quiet = &silence{since: heard}
+			if quiet != nil {
+				delete(n.records, quiet.key)
+			}
+			quiet = &silence{key: key, since: heard}
 			if hides {
 				quiet.since = n.behind[name].since
 			}
 			n.silences[name] = quiet
 			// What was said about an earlier silence is over.
-			delete(n.records, silenceKey(name))
+			delete(n.records, quiet.key)
 		}
 		quiet.stopped, quiet.reachable = stopping && !hides, host.Node == n.id || n.isUp(name)
 		quiet.hides = hides && now.Sub(heard) < limit
@@ -308,11 +315,18 @@ func (n *Node) isUp(host string) bool {
 	return n.links[host].Up
 }
 
-func silenceKey(host string) string { return "silent/" + host }
+// silenceKey names one silence. The last signed sign of life makes the same
+// episode on every node, whatever their clocks say.
+func silenceKey(host string, seq uint64, at time.Time) string {
+	if at.IsZero() {
+		return fmt.Sprintf("silent/%s/%d", host, seq)
+	}
+	return fmt.Sprintf("silent/%s/%d/%d", host, seq, at.UnixNano())
+}
 
 func (n *Node) aboutSilence(host string, quiet *silence) subject {
 	s := subject{Subject: pager.Subject{
-		Key: silenceKey(host), Host: host, Level: judge.Page, Alarms: []string{"silent"}, Last: n.Now(),
+		Key: quiet.key, Host: host, Level: judge.Page, Alarms: []string{"silent"}, Last: n.Now(),
 		Text: story.Silence{Since: quiet.since, Stopped: quiet.stopped, Reachable: quiet.reachable, Hides: quiet.hides}.Text(host, n.Config.Zone),
 	}}
 	if quiet.stopped {
@@ -326,12 +340,9 @@ func (n *Node) aboutSilence(host string, quiet *silence) subject {
 		skip = h.Node
 	}
 	s.rank = n.rank(host, skip)
-	// Receipts for an earlier silence say nothing about this one.
-	for _, receipt := range n.receipts[s.Key] {
-		if receipt.At.After(quiet.since) {
-			s.receipts = append(s.receipts, receipt)
-		}
-	}
+	// Receipts for an earlier silence have another key and say nothing
+	// about this one.
+	s.receipts = append(s.receipts, n.receipts[s.Key]...)
 	return s
 }
 

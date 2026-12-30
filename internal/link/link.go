@@ -139,6 +139,9 @@ func (s *Side) Run(ctx context.Context, conn io.ReadWriteCloser) error {
 		s.Met(first.Hello.Node)
 	}
 	for id, seq := range first.Hello.Heads {
+		if _, err := id.Key(); err != nil {
+			return errors.New("the other node named a bad journal")
+		}
 		run.has[id], run.offers[id] = seq, seq
 	}
 
@@ -212,7 +215,14 @@ func (s *session) listen(ctx context.Context) error {
 				return err
 			}
 		case m.Want != nil:
+			if _, err := m.Want.Journal.Key(); err != nil {
+				return errors.New("the other node named a bad journal")
+			}
 			s.mu.Lock()
+			if _, known := s.has[m.Want.Journal]; !known && len(s.has) >= maxHeads {
+				s.mu.Unlock()
+				return errors.New("the other node asked about too many journals")
+			}
 			s.has[m.Want.Journal] = m.Want.After
 			s.mu.Unlock()
 			s.nudge()
@@ -232,6 +242,13 @@ func (s *session) take(ctx context.Context, e entries) error {
 	}
 	if known, _ := s.Known(); !known[e.Journal] {
 		// It may become known when the owner's journal gets here.
+		s.mu.Lock()
+		_, offered := s.offers[e.Journal]
+		count := len(s.offers)
+		s.mu.Unlock()
+		if !offered && count >= maxHeads {
+			return errors.New("the other node offered too many journals")
+		}
 		if entry, err := journal.Open(e.Journal, e.Entries[len(e.Entries)-1]); err == nil {
 			s.mu.Lock()
 			s.offers[e.Journal] = max(s.offers[e.Journal], entry.Seq)
@@ -248,6 +265,14 @@ func (s *session) take(ctx context.Context, e entries) error {
 		return nil
 	}
 	s.mu.Lock()
+	if _, known := s.has[e.Journal]; !known && len(s.has) >= maxHeads {
+		s.mu.Unlock()
+		return errors.New("the other node used too many journals")
+	}
+	if _, offered := s.offers[e.Journal]; !offered && len(s.offers) >= maxHeads {
+		s.mu.Unlock()
+		return errors.New("the other node used too many journals")
+	}
 	s.has[e.Journal] = max(s.has[e.Journal], taken.Head.Seq)
 	s.offers[e.Journal] = max(s.offers[e.Journal], taken.Head.Seq)
 	s.mu.Unlock()

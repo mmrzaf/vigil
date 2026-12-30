@@ -32,7 +32,7 @@ The files as they were are kept in `/etc/vigil/before`.
 
 **Write down the recovery code** that `enroll` prints, somewhere other than the laptop. Back up `~/.local/share/vigil/owner.key`: whoever has it speaks for you, and without it you have to enrol every server again.
 
-Then say which other keys are yours, as `enroll` suggests, and look at `vigil doors web-1`.
+`enroll` only suggests the key and address it saw on the server. Confirm them for that host alone with the `--host web-1` commands it prints, say which other keys are yours, and look at `vigil doors web-1`.
 
 ## Arm a server
 

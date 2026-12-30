@@ -270,6 +270,7 @@ type fakeKernel struct {
 	programs map[kernel.ProgramKey]uint32
 	doors    map[kernel.InodeKey]uint32
 	named    map[kernel.NameKey]uint32
+	sockets  map[kernel.InodeKey]uint32
 	rules    map[kernel.Rule]kernel.Mode
 	askers   []kernel.Asker
 	entered  []uint64
@@ -286,6 +287,7 @@ func newFakeKernel() *fakeKernel {
 	return &fakeKernel{
 		authors: map[int]kernel.Author{}, relabels: map[uint64]kernel.Author{}, logins: map[uint64]kernel.Author{},
 		services: map[uint64]kernel.Service{}, programs: map[kernel.ProgramKey]uint32{}, rules: map[kernel.Rule]kernel.Mode{},
+		sockets: map[kernel.InodeKey]uint32{},
 	}
 }
 
@@ -297,6 +299,7 @@ func (k *fakeKernel) AuthorOf(pid int) (kernel.Author, error) {
 	}
 	return a, nil
 }
+
 func (k *fakeKernel) Relabel(from uint64, to kernel.Author) error { k.relabels[from] = to; return nil }
 func (k *fakeKernel) LabelRunning() error                         { return nil }
 func (k *fakeKernel) SetLogin(group uint64, a kernel.Author) error {
@@ -313,21 +316,31 @@ func (k *fakeKernel) SetPrograms(p map[kernel.ProgramKey]uint32) error {
 	k.programs = p
 	return nil
 }
+
 func (k *fakeKernel) AllowProgram(key kernel.ProgramKey, accepted uint32) error {
 	k.programs[key] = accepted
 	return nil
 }
 func (k *fakeKernel) SetDoors(d map[kernel.InodeKey]uint32) error     { k.doors = d; return nil }
 func (k *fakeKernel) SetNamedDoors(d map[kernel.NameKey]uint32) error { k.named = d; return nil }
-func (k *fakeKernel) SetSockets(map[kernel.InodeKey]uint32) error     { return nil }
-func (k *fakeKernel) SetTemporary(map[kernel.InodeKey]uint32) error   { return nil }
-func (k *fakeKernel) SetShells([]string) error                        { return nil }
-func (k *fakeKernel) SetEntered(group uint64) error                   { k.entered = append(k.entered, group); return nil }
-func (k *fakeKernel) SetOwnAuthor(a kernel.Author) error              { return k.SetAuthor(os.Getpid(), a) }
-func (k *fakeKernel) SetRule(r kernel.Rule, m kernel.Mode) error      { k.rules[r] = m; return nil }
-func (k *fakeKernel) Beat() error                                     { k.beats++; return nil }
-func (k *fakeKernel) ReportAgain(origin uint64) error                 { k.again = append(k.again, origin); return nil }
-func (k *fakeKernel) LetGo() error                                    { k.beats = 0; return nil }
+func (k *fakeKernel) SetSockets(s map[kernel.InodeKey]uint32) error {
+	if k.sockets == nil {
+		k.sockets = map[kernel.InodeKey]uint32{}
+	}
+	for key, value := range s {
+		k.sockets[key] = value
+	}
+	return nil
+}
+func (k *fakeKernel) SetTemporary(map[kernel.InodeKey]uint32) error { return nil }
+func (k *fakeKernel) SetShells([]string) error                      { return nil }
+func (k *fakeKernel) SetEntered(group uint64) error                 { k.entered = append(k.entered, group); return nil }
+
+func (k *fakeKernel) SetOwnAuthor(a kernel.Author) error         { return k.SetAuthor(os.Getpid(), a) }
+func (k *fakeKernel) SetRule(r kernel.Rule, m kernel.Mode) error { k.rules[r] = m; return nil }
+func (k *fakeKernel) Beat() error                                { k.beats++; return nil }
+func (k *fakeKernel) ReportAgain(origin uint64) error            { k.again = append(k.again, origin); return nil }
+func (k *fakeKernel) LetGo() error                               { k.beats = 0; return nil }
 func (k *fakeKernel) Keep() (bool, error) {
 	removed := k.unpinned
 	k.unpinned = false

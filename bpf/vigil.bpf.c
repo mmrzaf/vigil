@@ -59,10 +59,13 @@ char LICENSE[] SEC("license") = "Dual MIT/GPL";
 #define AF_INET6 10
 
 #define CAP_SETFCAP 31
+#define CAP_NET_ADMIN 12
 #define CAP_SYS_MODULE 16
 #define CAP_SYS_RAWIO 17
 #define CAP_SYS_PTRACE 19
+#define CAP_SYS_ADMIN 21
 #define CAP_SYS_BOOT 22
+#define CAP_SYS_TIME 25
 #define CAP_MAC_OVERRIDE 32
 #define CAP_MAC_ADMIN 33
 #define CAP_PERFMON 38
@@ -1150,7 +1153,7 @@ static __always_inline int change_name(__u32 op, const struct path *folder,
 		class = class_of_folder(dir, service);
 
 	if (is_restricted_stranger(&author)) {
-		if (in_temporary(BPF_CORE_READ(folder, dentry)) &&
+		if (!class && in_temporary(BPF_CORE_READ(folder, dentry)) &&
 		    (!to || in_temporary(BPF_CORE_READ(to, dentry))))
 			return 0;
 		rule = RULE_STRANGER;
@@ -1237,29 +1240,49 @@ int BPF_PROG(on_symlink, const struct path *dir, struct dentry *dentry, const ch
 
 // A second name for a door is a way to change it from elsewhere.
 static __always_inline int link_door(struct dentry *old_dentry, const struct path *new_dir,
-				     struct dentry *new_dentry)
+				     struct dentry *new_dentry, bool *handled)
 {
 	struct author author;
 	struct service *service;
 	struct fact *fact;
 	struct inode *inode;
-	__u32 class, outcome, rule;
+	__u32 class, outcome, rule, kind = FACT_DOOR;
 
+	*handled = false;
 	current_author(&author);
 	service = service_of(&author);
-	if (!is_restricted_service(&author, service))
-		return 0;
-	class = door_class(old_dentry, BPF_CORE_READ(old_dentry, d_parent, d_inode), service);
-	if (!class)
-		class = class_of_tree(old_dentry, service);
-	if (!class)
-		return 0;
-	outcome = decide_door(&author, service, class, &rule);
-	if (outcome != OUTCOME_REFUSED && outcome != OUTCOME_WOULD_REFUSE)
-		return 0;
+	if (is_restricted_stranger(&author)) {
+		// A stranger may link within the temporary folders, and nowhere
+		// else: a second name in /tmp is a way around every check.
+		class = door_class(old_dentry, BPF_CORE_READ(old_dentry, d_parent, d_inode), NULL);
+		if (!class)
+			class = class_of_tree(old_dentry, NULL);
+		if (!class && in_temporary(old_dentry) &&
+		    in_temporary(BPF_CORE_READ(new_dir, dentry)))
+			return 0;
+		rule = RULE_STRANGER;
+		outcome = decide(rule);
+		if (!outcome)
+			return 0;
+		if (!class)
+			kind = FACT_WRITE;
+		*handled = true;
+	} else {
+		if (!is_restricted_service(&author, service))
+			return 0;
+		class = door_class(old_dentry, BPF_CORE_READ(old_dentry, d_parent, d_inode), service);
+		if (!class)
+			class = class_of_tree(old_dentry, service);
+		if (!class)
+			return 0;
+		outcome = decide_door(&author, service, class, &rule);
+		if (outcome != OUTCOME_REFUSED && outcome != OUTCOME_WOULD_REFUSE)
+			return 0;
+		*handled = true;
+	}
 	inode = BPF_CORE_READ(old_dentry, d_inode);
-	if (worth_reporting(&author, FACT_DOOR, DOOR_LINKED, mix(key_of(inode).inode, key_of(inode).device))) {
-		fact = start_fact(&author, FACT_DOOR);
+	if (worth_reporting(&author, kind, DOOR_LINKED, mix(key_of(inode).inode, key_of(inode).device))) {
+		fact = start_fact(&author, kind);
 		if (fact) {
 			fact->rule = rule;
 			fact->outcome = outcome;
@@ -1280,10 +1303,14 @@ SEC("lsm/path_link")
 int BPF_PROG(on_link, struct dentry *old_dentry, const struct path *new_dir,
 	     struct dentry *new_dentry, int ret)
 {
+	bool handled;
+
 	if (ret)
 		return ret;
-	ret = link_door(old_dentry, new_dir, new_dentry);
-	return ret ? ret : change_name(DOOR_LINKED, new_dir, new_dentry, NULL, NULL);
+	ret = link_door(old_dentry, new_dir, new_dentry, &handled);
+	if (handled)
+		return ret;
+	return change_name(DOOR_LINKED, new_dir, new_dentry, NULL, NULL);
 }
 
 SEC("lsm/path_unlink")
@@ -1439,7 +1466,7 @@ static __always_inline int open_as_stranger(struct file *file, const struct auth
 	magic = BPF_CORE_READ(file, f_inode, i_sb, s_magic);
 	if (magic == ANON_INODE_MAGIC || magic == PID_FS_MAGIC)
 		return 0;
-	if (in_temporary(dentry))
+	if (!class && in_temporary(dentry))
 		return 0;
 	if (writes) {
 		outcome = decide(RULE_STRANGER);
@@ -1459,7 +1486,8 @@ int BPF_PROG(on_open, struct file *file, int ret)
 	struct author author;
 	struct service *service;
 	struct inode *inode;
-	__u32 class, rule, outcome;
+	struct dentry *dentry;
+	__u32 class = 0, rule = RULE_NONE, outcome;
 	umode_t mode;
 	bool writes;
 
@@ -1467,17 +1495,34 @@ int BPF_PROG(on_open, struct file *file, int ret)
 		return ret;
 	writes = file->f_mode & FMODE_WRITE;
 	current_author(&author);
-	// Reading is only ever restricted for strangers.
-	if ((!writes && author.kind != AUTHOR_STRANGER) || (author.flags & AUTHOR_VIGIL))
+	if (author.flags & AUTHOR_VIGIL)
 		return 0;
 
 	inode = file->f_inode;
 	mode = BPF_CORE_READ(inode, i_mode);
+	dentry = BPF_CORE_READ(file, f_path.dentry);
 	service = service_of(&author);
-	class = 0;
-	if (writes) {
-		struct dentry *dentry = BPF_CORE_READ(file, f_path.dentry);
 
+	if (!writes && author.kind != AUTHOR_STRANGER) {
+		// Vigil's own files are not for services to read. The node reads
+		// what it keeps, and the owner and the system read everything.
+		if (author.kind == AUTHOR_SERVICE && is_restricted_service(&author, service) &&
+		    !(service && (service->flags & SERVICE_GUARDED)) &&
+		    !(mode & S_IROTH) &&
+		    ((mode & S_IFMT) == S_IFREG || (mode & S_IFMT) == S_IFDIR)) {
+			class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode), service);
+			if (class == DOOR_SELF) {
+				rule = RULE_SELF;
+				outcome = decide_habit(rule, service, false);
+				if (!outcome)
+					return 0;
+				return report_open(file, &author, FACT_READ, rule, outcome, class, 0);
+			}
+		}
+		return 0;
+	}
+
+	if (writes || author.kind == AUTHOR_STRANGER) {
 		class = door_class(dentry, BPF_CORE_READ(dentry, d_parent, d_inode), service);
 		if (!class && (mode & S_IFMT) == S_IFREG && is_restricted_service(&author, service))
 			class = class_of_tree(dentry, service);
@@ -1501,7 +1546,7 @@ int BPF_PROG(on_open, struct file *file, int ret)
 		else if (magic == SYSFS_MAGIC || magic == BINFMTFS_MAGIC || magic == DEBUGFS_MAGIC ||
 			 magic == TRACEFS_MAGIC || magic == SECURITYFS_MAGIC ||
 			 magic == CONFIGFS_MAGIC || magic == EFIVARFS_MAGIC ||
-			 (magic == PROC_MAGIC && in_proc_sys(BPF_CORE_READ(file, f_path.dentry))))
+			 (magic == PROC_MAGIC && in_proc_sys(dentry)))
 			power = POWER_SETTINGS;
 		// systemd puts a unit into its group from inside the unit.
 		if (power == POWER_GROUPS && is_arranging())
@@ -1545,10 +1590,13 @@ int BPF_PROG(on_capable, const struct cred *cred, struct user_namespace *ns, int
 	} else {
 		switch (cap) {
 		case CAP_SETFCAP:
+		case CAP_NET_ADMIN:
 		case CAP_SYS_MODULE:
 		case CAP_SYS_RAWIO:
 		case CAP_SYS_PTRACE:
+		case CAP_SYS_ADMIN:
 		case CAP_SYS_BOOT:
+		case CAP_SYS_TIME:
 		case CAP_MAC_OVERRIDE:
 		case CAP_MAC_ADMIN:
 		case CAP_PERFMON:
@@ -1770,6 +1818,69 @@ int BPF_PROG(on_inspect, struct task_struct *target, unsigned int mode, int ret)
 // ---------------------------------------------------------------------------
 // Local sockets
 
+static const char sock_docker[] = "docker.sock";
+static const char sock_containerd[] = "containerd.sock";
+static const char sock_bus[] = "system_bus_socket";
+static const char sock_private[] = "private";
+static const char sock_run[] = "run";
+static const char sock_containerd_dir[] = "containerd";
+static const char sock_dbus_dir[] = "dbus";
+static const char sock_systemd_dir[] = "systemd";
+static const char sock_vigil_dir[] = "vigil";
+static const char sock_recover_dir[] = "vigil-recover";
+static const char sock_recover[] = "recover.sock";
+static const char sock_login[] = "login.sock";
+static const char sock_answers[] = "answers.sock";
+static const char sock_node_dir[] = "vigil-node";
+static const char sock_node[] = "node.sock";
+static const char sock_bus_leaf[] = "bus";
+static const char sock_user_dir[] = "user";
+
+static __always_inline bool dentry_named(struct dentry *dentry, const char *want)
+{
+	char name[24] = {};
+
+	if (!dentry || bpf_probe_read_kernel_str(name, sizeof(name),
+						 BPF_CORE_READ(dentry, d_name.name)) <= 0)
+		return false;
+	return bpf_strncmp(name, sizeof(name), want) == 0;
+}
+
+// The class of a socket found by its path when the sensor has not seen this
+// inode yet, such as one a daemon made when it restarted.
+static __always_inline __u32 class_of_socket_path(struct dentry *dentry)
+{
+	struct dentry *parent, *grand;
+
+	if (!dentry)
+		return 0;
+	parent = BPF_CORE_READ(dentry, d_parent);
+	if (!parent || parent == dentry)
+		return 0;
+	if (dentry_named(dentry, sock_docker) && dentry_named(parent, sock_run))
+		return SOCKET_DOCKER;
+	if (dentry_named(dentry, sock_containerd) && dentry_named(parent, sock_containerd_dir))
+		return SOCKET_CONTAINERD;
+	if (dentry_named(dentry, sock_bus) && dentry_named(parent, sock_dbus_dir))
+		return SOCKET_BUS;
+	if (dentry_named(dentry, sock_private) && dentry_named(parent, sock_systemd_dir))
+		return SOCKET_SYSTEMD;
+	if (dentry_named(parent, sock_vigil_dir)) {
+		if (dentry_named(dentry, sock_login) || dentry_named(dentry, sock_answers))
+			return SOCKET_VIGIL;
+	}
+	if (dentry_named(dentry, sock_node) && dentry_named(parent, sock_node_dir))
+		return SOCKET_VIGIL;
+	if (dentry_named(dentry, sock_recover) && dentry_named(parent, sock_recover_dir))
+		return SOCKET_PUBLIC;
+	if (dentry_named(dentry, sock_bus_leaf)) {
+		grand = BPF_CORE_READ(parent, d_parent);
+		if (grand && grand != parent && dentry_named(grand, sock_user_dir))
+			return SOCKET_SYSTEMD;
+	}
+	return 0;
+}
+
 SEC("lsm/unix_stream_connect")
 int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct sock *newsk, int ret)
 {
@@ -1798,6 +1909,8 @@ int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct soc
 		if (made)
 			class = made->class;
 	}
+	if (!class && dentry)
+		class = class_of_socket_path(dentry);
 	// systemd does whatever root asks for over the bus.
 	if (class == SOCKET_BUS && !(__u32)bpf_get_current_uid_gid())
 		class = SOCKET_SYSTEMD;

@@ -518,9 +518,16 @@ func (k *Kernel) SetNamedDoors(doors map[NameKey]uint32) error {
 	return replace(k, "named_doors", doors)
 }
 
-// SetSockets replaces the known local sockets, by class.
+// SetSockets adds the known local sockets, by class. A socket that has been
+// renamed keeps its class until its inode is gone.
 func (k *Kernel) SetSockets(sockets map[InodeKey]uint32) error {
-	return replace(k, "sockets", sockets)
+	m := k.collection.Maps["sockets"]
+	for key, value := range sockets {
+		if err := m.Put(key, value); err != nil {
+			return fmt.Errorf("update sockets: %w", err)
+		}
+	}
+	return nil
 }
 
 // SetTemporary replaces the folders a stranger may write to.

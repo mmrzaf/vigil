@@ -140,7 +140,9 @@ const (
 	Setuid    DoorClass = "setuid"
 	// Home is what programs keep hidden in the home of somebody who logs in.
 	Home DoorClass = "home"
-	Self DoorClass = "vigil"
+	// Sockets are the local sockets that control the host.
+	Sockets DoorClass = "sockets"
+	Self    DoorClass = "vigil"
 )
 
 // Change says what happened to a door.

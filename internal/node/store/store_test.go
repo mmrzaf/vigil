@@ -93,6 +93,32 @@ func TestTakingEntries(t *testing.T) {
 	}
 }
 
+// A peer cannot make a range disappear by sending a later tail first and
+// having the honest entries treated as already known.
+func TestAGapCanBeFilledLater(t *testing.T) {
+	s := open(t)
+	key, id := newKey(t)
+	entries := write(t, key, 30, "")
+	if got := take(t, s, id, entries[:5], false); got.Added != 5 || got.Head.Seq != 5 {
+		t.Fatalf("first: %+v", got)
+	}
+	if got := take(t, s, id, entries[19:], true); got.Added != 11 || got.Head.Seq != 30 {
+		t.Fatalf("tail with a gap: %+v", got)
+	}
+	if got := take(t, s, id, entries[5:19], false); got.Added != 14 || got.Forked != nil || got.Head.Seq != 30 {
+		t.Fatalf("filling the gap: %+v", got)
+	}
+	got, _, err := s.After(ctx, id, 0, 100)
+	if err != nil || len(got) != 30 {
+		t.Fatalf("store has %d entries, %v", len(got), err)
+	}
+	for i := range got {
+		if got[i].Hash() != entries[i].Hash() {
+			t.Fatalf("entry %d is not the original", i+1)
+		}
+	}
+}
+
 func TestARewrittenJournalIsProven(t *testing.T) {
 	s := open(t)
 	key, id := newKey(t)

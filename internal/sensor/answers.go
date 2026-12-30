@@ -55,8 +55,10 @@ func (s *Sensor) loadAnswers() error {
 			break
 		}
 		if _, err := s.follow(signed); err != nil {
-			s.record(fact.Fact{Kind: fact.AnswerRefused, Outcome: fact.Refused, Author: fact.Author{Kind: fact.Unknown},
-				Text: fmt.Sprintf("the answers kept on this host were changed: %v", err)})
+			s.record(fact.Fact{
+				Kind: fact.AnswerRefused, Outcome: fact.Refused, Author: fact.Author{Kind: fact.Unknown},
+				Text: fmt.Sprintf("the answers kept on this host were changed: %v", err),
+			})
 			break
 		}
 	}
@@ -100,8 +102,10 @@ func (s *Sensor) Answers(ctx context.Context, entries []journal.Signed) (journal
 			break
 		}
 		if err != nil {
-			s.recordOnce("answer refused", fact.Fact{Kind: fact.AnswerRefused, Outcome: fact.Refused,
-				Author: fact.Author{Kind: fact.Unknown}, Text: err.Error()})
+			s.recordOnce("answer refused", fact.Fact{
+				Kind: fact.AnswerRefused, Outcome: fact.Refused,
+				Author: fact.Author{Kind: fact.Unknown}, Text: err.Error(),
+			})
 			refused = err
 			break
 		}
@@ -185,8 +189,10 @@ func (s *Sensor) act(ctx context.Context, got *ownerAnswer) {
 		}
 	}
 	if a.Acts() && s.Now().After(a.Until) {
-		s.record(fact.Fact{Kind: fact.AnswerApplied, Outcome: fact.Refused, Author: owner, Story: a.Story,
-			Text: string(a.Kind) + " came too late"})
+		s.record(fact.Fact{
+			Kind: fact.AnswerApplied, Outcome: fact.Refused, Author: owner, Story: a.Story,
+			Text: string(a.Kind) + " came too late",
+		})
 		return
 	}
 	switch a.Kind {
@@ -322,6 +328,9 @@ func (s *Sensor) undo(_ context.Context, a answer.Answer) {
 	spans := map[string]*span{}
 	var order []string
 	for _, change := range s.state.Changes[a.Origin] {
+		if a.Seen > 0 && (change.Seq == 0 || change.Seq > a.Seen) {
+			continue
+		}
 		if known := spans[change.Path]; known != nil {
 			known.last = change
 			continue
@@ -330,8 +339,10 @@ func (s *Sensor) undo(_ context.Context, a answer.Answer) {
 		order = append(order, change.Path)
 	}
 	if len(order) == 0 {
-		s.record(fact.Fact{Kind: fact.AnswerApplied, Outcome: fact.Refused, Author: owner, Story: a.Story,
-			Text: "nothing to undo: this author changed no doors that were kept"})
+		s.record(fact.Fact{
+			Kind: fact.AnswerApplied, Outcome: fact.Refused, Author: owner, Story: a.Story,
+			Text: "nothing to undo: this author changed no doors that were kept",
+		})
 		return
 	}
 	var restored, left []string
@@ -493,8 +504,10 @@ func (s *Sensor) Recover(pid int, code string) error {
 		return errors.New("too many tries; wait a moment")
 	}
 	if subtle.ConstantTimeCompare([]byte(DigestOfCode(code)), []byte(host.Recovery)) != 1 {
-		s.recordOnce("recovery refused", fact.Fact{Kind: fact.AnswerRefused, Outcome: fact.Refused,
-			Author: fact.Author{Kind: fact.Unknown}, Text: "a wrong recovery code was tried"})
+		s.recordOnce("recovery refused", fact.Fact{
+			Kind: fact.AnswerRefused, Outcome: fact.Refused,
+			Author: fact.Author{Kind: fact.Unknown}, Text: "a wrong recovery code was tried",
+		})
 		return errors.New("this is not the recovery code")
 	}
 	s.lifted = s.Now().Add(liftFor)
@@ -512,8 +525,10 @@ func (s *Sensor) Recover(pid int, code string) error {
 			return s.become(origin, l, fact.Author{Kind: fact.Owner, Name: "recovery code"}, recovered)
 		}
 	}
-	s.record(fact.Fact{Kind: fact.LoginStarted, Outcome: fact.Seen, Author: fact.Author{Kind: fact.Owner, Name: "recovery code"},
-		Login: &fact.Login{User: "someone at the console", Why: fact.RecoveryCode}})
+	s.record(fact.Fact{
+		Kind: fact.LoginStarted, Outcome: fact.Seen, Author: fact.Author{Kind: fact.Owner, Name: "recovery code"},
+		Login: &fact.Login{User: "someone at the console", Why: fact.RecoveryCode},
+	})
 	return nil
 }
 

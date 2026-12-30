@@ -332,4 +332,44 @@ func TestAHostileNode(t *testing.T) {
 			t.Error("the session went on")
 		}
 	})
+
+	t.Run("too many wants", func(t *testing.T) {
+		n := newNode(t, owner.id, host.id)
+		left, right := net.Pipe()
+		ended := make(chan error, 1)
+		go func() { ended <- n.side.Run(context.Background(), left) }()
+		go func() {
+			buffer := make([]byte, 4096)
+			for {
+				if _, err := right.Read(buffer); err != nil {
+					return
+				}
+			}
+		}()
+		_ = right.SetDeadline(time.Now().Add(5 * time.Second))
+		write := func(body string) error {
+			frame := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
+			_, err := right.Write(append(frame, body...))
+			return err
+		}
+		if err := write(greeting(owner.id)); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i <= maxHeads; i++ {
+			var raw [32]byte
+			binary.BigEndian.PutUint64(raw[:], uint64(i+1))
+			id := identity.Of(raw[:])
+			if err := write(fmt.Sprintf(`{"want":{"journal":%q,"after":1}}`, id)); err != nil {
+				break
+			}
+		}
+		select {
+		case err := <-ended:
+			if err == nil {
+				t.Error("the session went on")
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("the session went on")
+		}
+	})
 }

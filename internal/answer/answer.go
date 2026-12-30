@@ -212,7 +212,7 @@ func (a Answer) Check() error {
 		if a.Host == "" || a.Story == "" {
 			return errors.New("the host or the story is missing")
 		}
-		if (a.Kind == Mine || a.Kind == Intruder) && a.Seen == 0 {
+		if (a.Kind == Mine || a.Kind == Intruder || a.Kind == Undo) && a.Seen == 0 {
 			return errors.New("it does not say how much of the story was seen")
 		}
 	default:

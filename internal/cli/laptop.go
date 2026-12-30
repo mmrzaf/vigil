@@ -17,6 +17,7 @@ import (
 
 	"github.com/mmrzaf/vigil/internal/answer"
 	"github.com/mmrzaf/vigil/internal/config"
+	"github.com/mmrzaf/vigil/internal/fact"
 	"github.com/mmrzaf/vigil/internal/identity"
 	"github.com/mmrzaf/vigil/internal/journal"
 	"github.com/mmrzaf/vigil/internal/node"
@@ -380,7 +381,7 @@ func ruleSummary(modes map[string]string) string {
 	return "rehearsing"
 }
 
-// table writes rows with aligned columns.
+// table writes rows with aligned columns, with untrusted text made safe.
 func table(rows [][]string) string {
 	var widths []int
 	for _, row := range rows {
@@ -388,13 +389,14 @@ func table(rows [][]string) string {
 			if i == len(widths) {
 				widths = append(widths, 0)
 			}
-			widths[i] = max(widths[i], len([]rune(cell)))
+			widths[i] = max(widths[i], len([]rune(fact.Plain(cell))))
 		}
 	}
 	var text strings.Builder
 	for _, row := range rows {
 		line := "  "
 		for i, cell := range row {
+			cell = fact.Plain(cell)
 			line += cell
 			if i+1 < len(row) {
 				line += strings.Repeat(" ", widths[i]-len([]rune(cell))+2)

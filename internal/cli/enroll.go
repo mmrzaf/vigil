@@ -136,7 +136,7 @@ func runEnroll(ctx context.Context, args []string, s streams) error {
 	if err := suitable(found); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out, "%s is %s with kernel %s and %s MB of free memory. It can run Vigil.\n", name, found["system"], found["kernel"], found["memory"])
+	fmt.Fprintf(s.out, "%s is %s with kernel %s and %s MB of free memory. It can run Vigil.\n", name, fact.Plain(found["system"]), fact.Plain(found["kernel"]), fact.Plain(found["memory"]))
 	if !*confirm {
 		fmt.Fprintf(s.out, enrollPlan, name, name, destination)
 		return nil
@@ -177,7 +177,7 @@ func checkLink(name, destination string) error {
 func suitable(found map[string]string) error {
 	switch {
 	case found["machine"] != "x86_64":
-		return fmt.Errorf("this server is %s; Vigil runs on x86_64 only", found["machine"])
+		return fmt.Errorf("this server is %s; Vigil runs on x86_64 only", fact.Plain(found["machine"]))
 	case found["systemd"] == "":
 		return errors.New("this server does not run systemd")
 	case found["btf"] == "":
@@ -266,8 +266,8 @@ func makeLinkKey(ctx context.Context, where place) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the link's key: %w", err)
 	}
-	key := strings.TrimSpace(string(content))
-	if strings.ContainsAny(key, "'\n") {
+	key, ok := plainKeyLine(string(content))
+	if !ok {
 		return "", errors.New("the link's key is malformed")
 	}
 	return key, nil
@@ -288,24 +288,29 @@ func welcome(ctx context.Context, where place, name string, report Report, linkK
 		return err
 	}
 	defer p.close()
+	answers, err := welcomeAnswers(name, report, linkKey, code)
+	if err != nil {
+		return err
+	}
+	return p.sign(answers...)
+}
+
+func welcomeAnswers(name string, report Report, linkKey, code string) ([]answer.Answer, error) {
 	link, ok := parsePublicKey(linkKey)
 	if !ok {
-		return errors.New("the link's key is malformed")
+		return nil, errors.New("the link's key is malformed")
 	}
 	answers := []answer.Answer{
 		{Kind: answer.AddHost, Host: name, Sensor: report.Sensor, Node: report.Node},
-		{Kind: answer.ApproveKey, Key: link, Name: "laptop link", Role: answer.Laptop},
+		{Kind: answer.ApproveKey, Key: link, Name: "laptop link", Role: answer.Laptop, Host: name},
 	}
 	if code != "" {
 		answers = append(answers, answer.Answer{Kind: answer.SetRecovery, Host: name, Recovery: sensor.DigestOfCode(code)})
 	}
-	if report.Yours != "" {
-		answers = append(answers, answer.Answer{Kind: answer.ApproveKey, Key: report.Yours, Name: nameOf(report), Role: answer.Person})
-		if address, err := netip.ParseAddr(report.Address); err == nil && !address.IsLoopback() {
-			answers = append(answers, answer.Answer{Kind: answer.ApprovePlace, Place: trust.PlaceOf(address)})
-		}
-	}
-	return p.sign(answers...)
+	// The key and address in the report come from the host being enrolled.
+	// They are only suggestions until the owner confirms them here, for this
+	// host.
+	return answers, nil
 }
 
 func nameOf(report Report) string {
@@ -363,7 +368,18 @@ func printWelcome(out io.Writer, name string, report Report, book *answer.Book, 
 		fmt.Fprintf(out, "\nRecovery code: %s\nKeep it away from this laptop. If you are ever held back on %s, run there: vigil recover\n", code, name)
 	}
 	if report.Yours == "" {
-		fmt.Fprintln(out, "\nIt is not clear which key you logged in with. Approve yours: vigil key approve <key> laptop")
+		fmt.Fprintf(out, "\nIt is not clear which key you logged in with. Approve yours for this host only:\n  vigil key approve <key> laptop --host %s\n", name)
+	} else if _, approved := book.KeyOn(name, report.Yours); !approved {
+		label := nameOf(report)
+		fmt.Fprintf(out, "\nThe server says you logged in with key %s (%s). If that is right, confirm it here, for this host only:\n  vigil key approve %s %s --host %s\n",
+			fact.Plain(report.Yours), fact.Plain(label), view.ShellWord(fact.Plain(report.Yours)), view.ShellWord(fact.Plain(label)), name)
+	}
+	if address, err := netip.ParseAddr(report.Address); err == nil && !address.IsLoopback() {
+		place := trust.PlaceOf(address)
+		if approved, _ := book.Vouches(name, address); !approved && place.IsValid() {
+			fmt.Fprintf(out, "\nThe server says you came from %s. If that is right, confirm it here, for this host only:\n  vigil place approve %s --host %s\n",
+				fact.Plain(address.String()), place, name)
+		}
 	}
 	var others []SetupKey
 	for _, key := range report.Keys {
@@ -382,7 +398,8 @@ func printWelcome(out io.Writer, name string, report Report, book *answer.Book, 
 			if label == "" {
 				label = key.Account
 			}
-			fmt.Fprintf(out, "  %s: %s\n      vigil key approve %s %s%s\n", key.Account, fact.Plain(label), key.Fingerprint, view.ShellWord(fact.Plain(label)), kind)
+			fmt.Fprintf(out, "  %s: %s\n      vigil key approve %s %s%s --host %s\n",
+				fact.Plain(key.Account), fact.Plain(label), view.ShellWord(fact.Plain(key.Fingerprint)), view.ShellWord(fact.Plain(label)), kind, name)
 		}
 	}
 	fmt.Fprintf(out, `
@@ -460,9 +477,12 @@ func runConnect(ctx context.Context, args []string, s streams) error {
 	if err != nil {
 		return err
 	}
-	key = strings.TrimSpace(key)
+	key, ok := plainKeyLine(key)
+	if !ok {
+		return fmt.Errorf("%s gave something that is not a key", from)
+	}
 	fingerprint, ok := parsePublicKey(key)
-	if !ok || strings.Contains(key, "'") {
+	if !ok {
 		return fmt.Errorf("%s gave something that is not a key", from)
 	}
 	if err := targets[to].asRoot(ctx, s, fmt.Sprintf("vigil setup --link '%s'", key)); err != nil {

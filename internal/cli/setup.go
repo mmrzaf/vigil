@@ -250,12 +250,32 @@ func writeSettings(name, owner string) error {
 	return os.Chown(secretsFile, 0, group)
 }
 
+// plainKeyLine returns one plain public key line, trimmed, and refuses text
+// that could become more than one line in an authorized_keys file.
+func plainKeyLine(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" || strings.ContainsAny(text, "'\r\n") {
+		return "", false
+	}
+	for _, r := range text {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	parsed, ok := scan.ParseKey(text)
+	if !ok || parsed.Options != "" {
+		return "", false
+	}
+	return text, true
+}
+
 // addLink lets a node with the given public key connect.
 func addLink(key string) error {
-	parsed, ok := scan.ParseKey(key)
-	if !ok || parsed.Options != "" {
+	key, ok := plainKeyLine(key)
+	if !ok {
 		return errors.New("the link's key is not a plain public key")
 	}
+	parsed, _ := scan.ParseKey(key)
 	current, err := os.ReadFile(linksFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read the links' keys: %w", err)

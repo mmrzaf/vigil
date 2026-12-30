@@ -99,6 +99,8 @@ type Sensor struct {
 	journal *journal.Writer
 	store   *store.Store
 	out     []fact.Fact
+	// outChanges ties recorded door changes to their journal entries.
+	outChanges []*changeRef
 	// unsaved counts facts that could not be written.
 	unsaved int
 	// waiting is set while the sensor waits for the disk.
@@ -332,7 +334,11 @@ func (s *Sensor) Run(ctx context.Context, facts <-chan kernel.Fact, events <-cha
 			return s.stop()
 		case f, ok := <-facts:
 			if !ok {
-				return errors.New("the kernel stopped reporting")
+				err := errors.New("the kernel stopped reporting")
+				if ctx.Err() == nil {
+					return errors.Join(err, s.stop())
+				}
+				return s.stop()
 			}
 			s.OnFact(ctx, f)
 		case e := <-events:
@@ -363,10 +369,10 @@ func (s *Sensor) Do(ctx context.Context, work func()) error {
 }
 
 func (s *Sensor) stop() error {
-	s.tasks.Wait()
 	// Logins cannot be labelled from here on. Whoever stopped the sensor had
 	// the right to, and must not be kept out by what it leaves behind.
 	s.try("let the rules go", s.Kernel.LetGo())
+	s.tasks.Wait()
 	s.settleNow(context.Background())
 	s.flushRepeats(true)
 	s.record(fact.Fact{Kind: fact.SensorStopping, Author: vigil, Outcome: fact.Seen})
@@ -446,8 +452,13 @@ func (s *Sensor) try(what string, err error) {
 
 // record puts a fact into the next batch for the journal.
 func (s *Sensor) record(f fact.Fact) {
+	s.recordWith(f, nil)
+}
+
+func (s *Sensor) recordWith(f fact.Fact, ref *changeRef) {
 	f.Deploying = s.isDeployWork(f)
 	s.out = append(s.out, f)
+	s.outChanges = append(s.outChanges, ref)
 }
 
 // maxUnsaved bounds what is kept in memory while the disk is full.
@@ -460,27 +471,47 @@ func (s *Sensor) flush() {
 	}
 	batch := len(s.out)
 	bodies := make([]json.RawMessage, 0, len(s.out))
-	for _, f := range s.out {
+	refs := make([]*changeRef, 0, len(s.out))
+	for i, f := range s.out {
 		body, err := f.Encode()
 		if err != nil {
 			s.Log.Error("a fact was too large to record", "kind", string(f.Kind), "error", err)
 			continue
 		}
 		bodies = append(bodies, body)
+		refs = append(refs, s.outChanges[i])
 	}
+	var signed []journal.Signed
 	if err := s.onDisk(func() error {
-		_, err := s.journal.Append(s.Now(), bodies...)
+		var err error
+		signed, err = s.journal.Append(s.Now(), bodies...)
 		return err
 	}); err != nil {
 		s.Log.Error("cannot write the journal", "error", err)
 		if over := len(s.out) - maxUnsaved; over > 0 {
 			s.unsaved += over
 			s.out = slices.Delete(s.out, 0, over)
+			s.outChanges = slices.Delete(s.outChanges, 0, over)
 		}
 		return
 	}
+	for i, ref := range refs {
+		if ref == nil || i >= len(signed) {
+			continue
+		}
+		var entry journal.Entry
+		if json.Unmarshal(signed[i].Payload, &entry) != nil {
+			continue
+		}
+		changes := s.state.Changes[ref.origin]
+		if ref.index >= 0 && ref.index < len(changes) && changes[ref.index].Seq == 0 {
+			changes[ref.index].Seq = entry.Seq
+			s.dirty = true
+		}
+	}
 	// Writing it may have been news by itself.
 	s.out = slices.Delete(s.out, 0, batch)
+	s.outChanges = slices.Delete(s.outChanges, 0, batch)
 	s.dirty = true
 	if damage := s.journal.TakeDamage(); damage != nil {
 		s.record(damaged(damage))
@@ -565,8 +596,10 @@ func (s *Sensor) checkBlind() {
 		return
 	}
 	if dropped > s.dropped {
-		s.record(fact.Fact{Kind: fact.SensorBlind, Author: vigil, Outcome: fact.Seen, Count: int(dropped - s.dropped),
-			Text: "more happened at once than the buffer holds"})
+		s.record(fact.Fact{
+			Kind: fact.SensorBlind, Author: vigil, Outcome: fact.Seen, Count: int(dropped - s.dropped),
+			Text: "more happened at once than the buffer holds",
+		})
 		// What was missed may have been a door.
 		delete(s.due, "doors")
 	}
@@ -575,8 +608,10 @@ func (s *Sensor) checkBlind() {
 	removed, err := s.Kernel.Keep()
 	s.try("keep the kernel programs in place", err)
 	if removed {
-		s.record(fact.Fact{Kind: fact.DoorChanged, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Seen, Loose: true,
-			Door: &fact.Door{Class: fact.Self, Change: fact.Untouched, Path: kernel.PinFolder}})
+		s.record(fact.Fact{
+			Kind: fact.DoorChanged, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Seen, Loose: true,
+			Door: &fact.Door{Class: fact.Self, Change: fact.Untouched, Path: kernel.PinFolder},
+		})
 	}
 
 	skipped, err := s.Kernel.Skipped()
@@ -584,10 +619,18 @@ func (s *Sensor) checkBlind() {
 		s.try("count left-out facts", err)
 		return
 	}
+	newSkipped := 0
 	for origin, count := range skipped {
 		if count > s.skipped[origin] {
+			newSkipped += int(count - s.skipped[origin])
 			delete(s.due, "doors")
 		}
+	}
+	if newSkipped > 0 {
+		s.record(fact.Fact{
+			Kind: fact.SensorBlind, Author: vigil, Outcome: fact.Seen, Count: newSkipped,
+			Text: "one author did more than Vigil reports at once",
+		})
 	}
 	s.skipped = skipped
 }
@@ -601,8 +644,10 @@ func (s *Sensor) reportAttempts() {
 	if total == 0 {
 		return
 	}
-	s.record(fact.Fact{Kind: fact.LoginsFailed, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Refused, Count: total,
-		Text: fmt.Sprintf("from %d addresses", addresses)})
+	s.record(fact.Fact{
+		Kind: fact.LoginsFailed, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Refused, Count: total,
+		Text: fmt.Sprintf("from %d addresses", addresses),
+	})
 }
 
 func (s *Sensor) prune() {

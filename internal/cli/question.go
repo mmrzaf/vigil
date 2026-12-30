@@ -100,7 +100,7 @@ func runAsk(ctx context.Context, args []string, s streams) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out, "%s\n\nThis rests on\n", reply.Text)
+	fmt.Fprintf(s.out, "%s\n\nThis rests on\n", plainLines(reply.Text))
 	evidence := make([]view.Line, 0, len(reply.Cites))
 	for _, n := range reply.Cites {
 		evidence = append(evidence, found[n-1])

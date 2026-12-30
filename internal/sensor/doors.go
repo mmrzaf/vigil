@@ -32,6 +32,14 @@ type versioned struct {
 	At     time.Time  `json:"at"`
 	Before *scan.File `json:"before,omitempty"`
 	After  *scan.File `json:"after,omitempty"`
+	// Seq is the journal entry that reported the change.
+	Seq uint64 `json:"seq,omitempty"`
+}
+
+// changeRef points at a remembered change until its entry has a number.
+type changeRef struct {
+	origin string
+	index  int
 }
 
 const (
@@ -321,8 +329,10 @@ func (s *Sensor) tellAttempts(ready map[string]*touch, changed map[string]bool) 
 		if !ok || d.Class == fact.Config {
 			continue
 		}
-		f := fact.Fact{Kind: fact.DoorChanged, Outcome: t.outcome, Rule: t.rule, Author: t.author, Steps: t.steps,
-			Door: &fact.Door{Class: d.Class, Change: fact.Untouched, Path: name}}
+		f := fact.Fact{
+			Kind: fact.DoorChanged, Outcome: t.outcome, Rule: t.rule, Author: t.author, Steps: t.steps,
+			Door: &fact.Door{Class: d.Class, Change: fact.Untouched, Path: name},
+		}
 		s.recordOnce(repeatKey(f), f)
 	}
 }
@@ -359,7 +369,6 @@ func (s *Sensor) tell(ctx context.Context, changes []scan.Change, by func(string
 		if t.outcome != "" {
 			f.Outcome = t.outcome
 		}
-		s.remember(author, change)
 		if byPackages(steps) || owners[change.Path] != "" {
 			if upgrader == nil {
 				upgrader = &fact.Fact{Kind: fact.PackagesChanged, Outcome: fact.Seen, Author: author, Steps: steps, Loose: f.Loose, Packages: upgraded}
@@ -369,7 +378,11 @@ func (s *Sensor) tell(ctx context.Context, changes []scan.Change, by func(string
 				continue
 			}
 		}
-		s.record(f)
+		if ref, ok := s.remember(author, change); ok {
+			s.recordWith(f, ref)
+		} else {
+			s.record(f)
+		}
 	}
 	if upgrader != nil && len(upgraded) > 0 {
 		s.record(*upgrader)
@@ -426,8 +439,11 @@ func (s *Sensor) findDoors(ctx context.Context, author fact.Author, steps []fact
 		}
 		if opensAWay(f.Door) {
 			f.Author, f.Steps, f.Loose = author, steps, author.Kind == fact.Unknown
-			s.remember(author, change)
-			s.record(f)
+			if ref, ok := s.remember(author, change); ok {
+				s.recordWith(f, ref)
+			} else {
+				s.record(f)
+			}
 		}
 	}
 	return nil
@@ -543,16 +559,17 @@ func rights(file scan.File) string {
 }
 
 // remember keeps what is needed to put a change back.
-func (s *Sensor) remember(author fact.Author, change scan.Change) {
+func (s *Sensor) remember(author fact.Author, change scan.Change) (*changeRef, bool) {
 	if author.Origin == "" {
-		return
+		return nil, false
 	}
 	const most = 500
 	list := s.state.Changes[author.Origin]
 	if len(list) >= most {
-		return
+		return nil, false
 	}
 	s.state.Changes[author.Origin] = append(list, versioned{Path: change.Path, At: s.Now(), Before: change.Before, After: change.After})
+	return &changeRef{origin: author.Origin, index: len(list)}, true
 }
 
 // lookAround takes stock when the sensor starts.
@@ -664,9 +681,13 @@ func (s *Sensor) scanSetuid() error {
 		if _, ok := scan.DoorFor(s.doors, name); ok {
 			continue
 		}
-		s.record(fact.Fact{Kind: fact.DoorChanged, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Seen, Loose: true,
-			Door: &fact.Door{Class: fact.Setuid, Change: fact.Added, Path: name,
-				Details: []fact.Detail{{Change: fact.Added, What: fact.SetuidDetail, Name: name}}}})
+		s.record(fact.Fact{
+			Kind: fact.DoorChanged, Author: fact.Author{Kind: fact.Unknown}, Outcome: fact.Seen, Loose: true,
+			Door: &fact.Door{
+				Class: fact.Setuid, Change: fact.Added, Path: name,
+				Details: []fact.Detail{{Change: fact.Added, What: fact.SetuidDetail, Name: name}},
+			},
+		})
 	}
 	return nil
 }
@@ -750,7 +771,7 @@ func (s *Sensor) pushAbove() error {
 // nodeFolders are where it keeps its own files.
 const nodeService = "vigil-node"
 
-var nodeFolders = []string{"/var/lib/vigil/node", "/var/lib/vigil/node/journal"}
+var nodeFolders = []string{"/var/lib/vigil/node", "/var/lib/vigil/node/journal", "/run/vigil-node"}
 
 // doorValue is a door's class for the kernel. A service may change a program
 // that nobody but itself runs, and the node its own folders.

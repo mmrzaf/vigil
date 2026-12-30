@@ -208,7 +208,7 @@ func (raw inspected) container() Container {
 // strongCaps let a process in a container out of it, or let it change the
 // host.
 var strongCaps = []string{
-	"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "SYS_BOOT", "BPF", "PERFMON",
+	"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "SYS_BOOT", "SYS_TIME", "BPF", "PERFMON",
 	"DAC_READ_SEARCH", "MAC_ADMIN", "MAC_OVERRIDE", "NET_ADMIN",
 }
 
@@ -226,8 +226,10 @@ func (raw inspected) access() []string {
 		access = append(access, "privileged")
 	}
 	for _, shared := range []struct{ mode, name string }{
-		{h.PidMode, "sees the host's processes"}, {h.IpcMode, "shares the host's memory segments"},
-		{h.NetworkMode, "uses the host's network"}, {h.UsernsMode, "root in it is root on the host"},
+		{h.PidMode, "sees the host's processes"},
+		{h.IpcMode, "shares the host's memory segments"},
+		{h.NetworkMode, "uses the host's network"},
+		{h.UsernsMode, "root in it is root on the host"},
 	} {
 		if shared.mode == "host" {
 			access = append(access, shared.name)

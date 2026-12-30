@@ -17,6 +17,8 @@
 // The class of doors that are recorded and never refused. The other classes
 // belong to the sensor.
 #define DOOR_CONFIG 1
+// Vigil's own files. They are protected from reads as well as changes.
+#define DOOR_SELF 15
 
 enum author_kind {
 	AUTHOR_NONE = 0,

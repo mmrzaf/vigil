@@ -58,6 +58,8 @@ type Story struct {
 	Frozen bool        `json:"frozen,omitempty"`
 	Undone bool        `json:"undone,omitempty"`
 	Reply  answer.Kind `json:"reply,omitempty"`
+	// Answered is the last journal entry the owner had seen when replying.
+	Answered uint64 `json:"answered,omitempty"`
 	// Replied is when the owner said so.
 	Replied time.Time `json:"replied,omitzero"`
 }
@@ -78,8 +80,9 @@ const (
 // Engine builds stories from facts. It is deterministic: the same journals
 // give the same stories on every node.
 type Engine struct {
-	stories map[string]*Story
-	open    map[string]*Story
+	stories  map[string]*Story
+	open     map[string]*Story
+	answered map[string][]*Story
 }
 
 // All returns every story the engine knows, in no order.
@@ -93,13 +96,24 @@ func (e *Engine) All() []*Story {
 
 // NewEngine returns an engine that goes on from stories built earlier.
 func NewEngine(earlier []*Story) *Engine {
-	e := &Engine{stories: map[string]*Story{}, open: map[string]*Story{}}
+	e := &Engine{stories: map[string]*Story{}, open: map[string]*Story{}, answered: map[string][]*Story{}}
 	slices.SortFunc(earlier, func(a, b *Story) int { return a.Began.Compare(b.Began) })
 	for _, s := range earlier {
 		e.stories[key(s.Host, s.ID)] = s
 		e.open[s.group()] = s
+		if s.Reply != "" {
+			e.rememberAnswer(s)
+		}
 	}
 	return e
+}
+
+func (e *Engine) rememberAnswer(s *Story) {
+	list := e.answered[s.group()]
+	list = slices.DeleteFunc(list, func(old *Story) bool { return old == s })
+	list = append(list, s)
+	slices.SortStableFunc(list, func(a, b *Story) int { return cmp.Compare(a.Answered, b.Answered) })
+	e.answered[s.group()] = list
 }
 
 func key(host, id string) string { return answer.StoryKey(host, id) }
@@ -131,13 +145,23 @@ func (e *Engine) Add(host string, seq uint64, at time.Time, f fact.Fact) *Story 
 		return nil
 	}
 
-	s := e.open[group(host, f.Author, lane)]
-	if s == nil || s.isOver(at, loggedIn) {
+	g := group(host, f.Author, lane)
+	var s *Story
+	for _, covered := range e.answered[g] {
+		if covered.Answered >= seq {
+			s = covered
+			break
+		}
+	}
+	if s == nil {
+		s = e.open[g]
+	}
+	if s == nil || s.isOver(seq, at, loggedIn) {
 		s = &Story{
 			ID: storyID(host, seq, at), Host: host, Author: f.Author, Lane: lane, Began: at, Last: at,
 		}
 		e.stories[key(host, s.ID)] = s
-		e.open[s.group()] = s
+		e.open[g] = s
 	}
 	s.add(seq, at, f, judgement)
 	return s
@@ -153,7 +177,7 @@ func tells(kind fact.Kind) bool {
 	return false
 }
 
-func (s *Story) isOver(at time.Time, loggedIn bool) bool {
+func (s *Story) isOver(seq uint64, at time.Time, loggedIn bool) bool {
 	if loggedIn {
 		return false
 	}
@@ -163,7 +187,7 @@ func (s *Story) isOver(at time.Time, loggedIn bool) bool {
 		gap = unseenGap
 	case s.Lane == trouble:
 		if s.Reply != "" {
-			return true
+			return seq > s.Answered
 		}
 		gap = troubleGap
 	}
@@ -218,6 +242,9 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	same := signature(f)
 	for i := range s.Moments {
 		if signature(s.Moments[i].Fact) == same {
+			if s.Moments[i].Seq == seq || s.Moments[i].AgainSeq == seq {
+				return
+			}
 			s.Moments[i].Times += times
 			s.Moments[i].Again, s.Moments[i].AgainSeq = at, seq
 			return
@@ -285,7 +312,7 @@ func (e *Engine) Answer(host, id string, reply answer.Reply) []*Story {
 	if s == nil {
 		return nil
 	}
-	s.Reply, s.Replied = reply.Kind, reply.At
+	s.Reply, s.Replied, s.Answered = reply.Kind, reply.At, reply.Seen
 	changed := []*Story{s}
 	if later := s.splitAfter(reply.Seen); later != nil {
 		e.stories[key(host, later.ID)] = later
@@ -294,6 +321,7 @@ func (e *Engine) Answer(host, id string, reply answer.Reply) []*Story {
 		}
 		changed = append(changed, later)
 	}
+	e.rememberAnswer(s)
 	s.settle()
 	return changed
 }
@@ -359,6 +387,14 @@ func (e *Engine) Forget(before time.Time) (dropped []*Story) {
 			delete(e.stories, k)
 			if e.open[s.group()] == s {
 				delete(e.open, s.group())
+			}
+			if list := e.answered[s.group()]; len(list) > 0 {
+				list = slices.DeleteFunc(list, func(old *Story) bool { return old == s })
+				if len(list) == 0 {
+					delete(e.answered, s.group())
+				} else {
+					e.answered[s.group()] = list
+				}
 			}
 			dropped = append(dropped, s)
 		}

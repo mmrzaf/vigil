@@ -77,9 +77,10 @@ func trustFromNowOn(s *story.Story) ([]answer.Answer, []string, error) {
 	if s.Login != nil {
 		address, err := netip.ParseAddr(s.Login.Address)
 		if s.Login.Why == fact.UnknownKey && s.Login.Key != "" {
-			name := "key used by " + s.Login.User
+			name := "key used by " + fact.Plain(s.Login.User)
 			answers = append(answers, answer.Answer{Kind: answer.ApproveKey, Key: s.Login.Key, Name: name, Role: answer.Person})
-			said = append(said, fmt.Sprintf("The key %s counts as yours on every host from now on. Give it a better name: vigil key approve %s \"new laptop\"", s.Login.Key, s.Login.Key))
+			key := view.ShellWord(fact.Plain(s.Login.Key))
+			said = append(said, fmt.Sprintf("The key %s counts as yours on every host from now on. Give it a better name: vigil key approve %s \"new laptop\"", fact.Plain(s.Login.Key), key))
 		}
 		if err == nil && !address.IsLoopback() {
 			place := trust.PlaceOf(address)
@@ -95,7 +96,7 @@ func trustFromNowOn(s *story.Story) ([]answer.Answer, []string, error) {
 				continue
 			}
 			answers = append(answers, answer.Answer{Kind: answer.AllowHabit, Host: s.Host, Service: name, Habit: h.String()})
-			said = append(said, fmt.Sprintf("On %s, %s now %s whenever it likes.", s.Host, name, view.Explain(h)))
+			said = append(said, fmt.Sprintf("On %s, %s now %s whenever it likes.", s.Host, fact.Plain(name), fact.Plain(view.Explain(h))))
 		}
 	}
 	if len(answers) == 0 {
@@ -151,9 +152,13 @@ func runOrder(kind answer.Kind) func(context.Context, []string, streams) error {
 		if err != nil {
 			return err
 		}
-		if err := d.decide(ctx, answer.Answer{
+		order := answer.Answer{
 			Kind: kind, Host: one.Host, Story: one.ID, Origin: one.Author.Origin, Until: time.Now().Add(orderLasts),
-		}); err != nil {
+		}
+		if kind == answer.Undo {
+			order.Seen = one.LastSeq
+		}
+		if err := d.decide(ctx, order); err != nil {
 			return err
 		}
 		return d.await(ctx, s.out, one.Host, known, one.ID)
@@ -331,13 +336,13 @@ func (d *desk) beforeArming(ctx context.Context, out io.Writer, host string, wor
 	if len(undecided) > 0 {
 		fmt.Fprintln(out, "\nThis would be refused. If it is how things should be, allow it:")
 		for _, item := range undecided {
-			fmt.Fprintf(out, "  %s %s\n      vigil allow %s %s %s\n", fact.Plain(item.Service), view.Explain(item.Habit), host, view.ShellWord(item.Service), view.ShellWord(item.Habit.String()))
+			fmt.Fprintf(out, "  %s %s\n      vigil allow %s %s %s\n", fact.Plain(item.Service), fact.Plain(view.Explain(item.Habit)), host, view.ShellWord(item.Service), view.ShellWord(item.Habit.String()))
 		}
 	}
 	if len(strong) > 0 {
 		fmt.Fprintln(out, "\nThis goes on, because it was there from the start. Look whether it should be:")
 		for _, item := range strong {
-			fmt.Fprintf(out, "  %s %s\n      to stop it: vigil forget %s %s %s\n", fact.Plain(item.Service), view.Explain(item.Habit), host, view.ShellWord(item.Service), view.ShellWord(item.Habit.String()))
+			fmt.Fprintf(out, "  %s %s\n      to stop it: vigil forget %s %s %s\n", fact.Plain(item.Service), fact.Plain(view.Explain(item.Habit)), host, view.ShellWord(item.Service), view.ShellWord(item.Habit.String()))
 		}
 	}
 	fmt.Fprintf(out, "\n%s were learned and go on: vigil habits %s\n", count(learned, "ordinary habit", "ordinary habits"), host)
@@ -375,9 +380,9 @@ func runHabit(kind answer.Kind) func(context.Context, []string, streams) error {
 			return err
 		}
 		if kind == answer.AllowHabit {
-			fmt.Fprintf(s.out, "On %s, %s now %s.\n", host, words[1], view.Explain(h))
+			fmt.Fprintf(s.out, "On %s, %s now %s.\n", host, fact.Plain(words[1]), fact.Plain(view.Explain(h)))
 		} else {
-			fmt.Fprintf(s.out, "Forgotten. The next time %s %s on %s, it counts as new.\n", words[1], view.Explain(h), host)
+			fmt.Fprintf(s.out, "Forgotten. The next time %s %s on %s, it counts as new.\n", fact.Plain(words[1]), fact.Plain(view.Explain(h)), host)
 		}
 		return nil
 	}
@@ -505,7 +510,7 @@ func runKey(ctx context.Context, args []string, s streams) error {
 		if err := d.decide(ctx, answer.Answer{Kind: answer.ApproveKey, Key: words[1], Name: words[2], Role: role, Host: *on}); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out, "Approved “%s”.\n", words[2])
+		fmt.Fprintf(s.out, "Approved “%s”.\n", fact.Plain(words[2]))
 		return nil
 	case words[0] == "revoke" && len(words) == 2:
 		if _, known := d.view.Book.KeyOn(*on, words[1]); !known {
