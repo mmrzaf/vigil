@@ -4,6 +4,30 @@ All notable changes to Vigil are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+Update the laptop and every server together; labels and habits survive, and the kernel programs and sensor must be installed as a pair.
+
+`vigil enroll` no longer signs the key and place the server reports. Confirm them for that host with the `vigil key approve ... --host <name>` and `vigil place approve ... --host <name>` commands it prints. An undo order now names the last journal entry the owner had seen; undo orders signed before 0.3.0 lack it and are refused.
+
+### Security
+
+- A stranger may no longer make a hard link to a guarded file from outside the temporary folders.
+- Restricted services cannot read Vigil's own private files: the sensor and node keys, `/etc/vigil/env`, and Vigil's state. A guarded service such as the node may still read what it keeps.
+- `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` and `CAP_SYS_TIME` are refused as powers of a restricted service, matching the judge and Docker inspection.
+- Guarded sockets are protected by path as well as inode: `/run/docker.sock`, containerd's socket, the system bus and Vigil's own sockets cannot be replaced, a renamed socket keeps its class, and the node socket is classified for links.
+- A link peer cannot skip a valid range of a journal or exhaust node memory with unbounded journal headers.
+- `vigil enroll` no longer approves the server-reported owner key or place, the laptop link key is bound to the host, and a link key must be one plain line.
+- Terminal output escapes untrusted names and control characters.
+
+### Fixed
+
+- An orderly stop lets the rules go first, signs the stop and closes the journal; a closed kernel feed stops cleanly instead of leaving rules standing.
+- Skipped kernel facts are reported as `SensorBlind`.
+- Undo puts back only changes recorded at or before the entry the owner had seen.
+- An answered story does not page again when an already-seen fact arrives afterwards or on a new node.
+- Silence receipts are keyed by the last signed sign of life, so another node's clock cannot suppress or duplicate a page.
+
 ## [0.2.0] - 2026-12-28
 
 Vigil rings less often and for better reasons, after its first days on a real server.
