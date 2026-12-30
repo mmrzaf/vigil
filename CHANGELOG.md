@@ -8,7 +8,7 @@ All notable changes to Vigil are listed here. The format follows [Keep a Changel
 
 Update the laptop and every server together; labels and habits survive, and the kernel programs and sensor must be installed as a pair.
 
-`vigil enroll` no longer signs the key and place the server reports. Confirm them for that host with the `vigil key approve ... --host <name>` and `vigil place approve ... --host <name>` commands it prints. An undo order now names the last journal entry the owner had seen; undo orders signed before 0.3.0 lack it and are refused.
+`vigil enroll` no longer signs the key and place the server reports. Confirm them for that host with the `vigil key approve ... --host <name>` and `vigil place approve ... --host <name>` commands it prints. An undo order now names the last journal entry the owner had seen, so it restores only what was seen; an undo order signed before 0.3.0 lacks that position and acts on all remembered changes for its author. Changes remembered before 0.3.0 have no position either and count as older than any new order.
 
 ### Security
 

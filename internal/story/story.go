@@ -28,6 +28,9 @@ type Moment struct {
 	Again time.Time `json:"again,omitzero"`
 	// AgainSeq is the number of that entry.
 	AgainSeq uint64 `json:"again_seq,omitempty"`
+	// Seqs remembers every other entry that repeated this moment, so a
+	// replay through the middle of the story is not counted again.
+	Seqs []uint64 `json:"seqs,omitempty"`
 }
 
 // Reason is why a story has its verdict.
@@ -242,11 +245,15 @@ func (s *Story) add(seq uint64, at time.Time, f fact.Fact, judgement judge.Judge
 	same := signature(f)
 	for i := range s.Moments {
 		if signature(s.Moments[i].Fact) == same {
-			if s.Moments[i].Seq == seq || s.Moments[i].AgainSeq == seq {
+			m := &s.Moments[i]
+			if m.Seq == seq || m.AgainSeq == seq || slices.Contains(m.Seqs, seq) {
 				return
 			}
-			s.Moments[i].Times += times
-			s.Moments[i].Again, s.Moments[i].AgainSeq = at, seq
+			if m.AgainSeq != 0 && !slices.Contains(m.Seqs, m.AgainSeq) {
+				m.Seqs = append(m.Seqs, m.AgainSeq)
+			}
+			m.Times += times
+			m.Again, m.AgainSeq = at, seq
 			return
 		}
 	}

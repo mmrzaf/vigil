@@ -253,7 +253,7 @@ func printLines(out io.Writer, lines []view.Line, zone *time.Location, withHost 
 			who = "probably " + who
 		}
 		if line.Fact.Author.Via != "" {
-			who += ", through " + line.Fact.Author.Via
+			who += ", through " + fact.Plain(line.Fact.Author.Via)
 		}
 		fmt.Fprintf(out, "  %s  %s%-24s %s\n", at.Format("15:04:05"), where, who, text)
 	}
@@ -321,7 +321,7 @@ func runWhy(ctx context.Context, args []string, s streams) error {
 func describeAuthor(a fact.Author) string {
 	who := story.Who(a)
 	if a.Via != "" {
-		who += ", through " + a.Via
+		who += ", through " + fact.Plain(a.Via)
 	}
 	if a.Probably {
 		who = "probably " + who + "; others could have asked at the same time"

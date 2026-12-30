@@ -257,7 +257,7 @@ func (s *Sensor) describeRobot(l *login) kernel.Service {
 	service := s.describe(robotName(l.Author.Name), 0, l.At)
 	if l.isLink() {
 		service.Flags |= kernel.ServiceSettling
-		service.Reach |= 1 << socketNumbers[fact.VigilSock]
+		service.Reach |= 1 << socketNumbers[fact.NodeSock]
 	}
 	return service
 }
@@ -524,6 +524,7 @@ func doorClass(number uint32) fact.DoorClass {
 var socketNumbers = map[fact.SocketClass]uint32{
 	fact.Docker: kernel.SocketDocker, fact.Containerd: kernel.SocketContainerd, fact.Systemd: kernel.SocketSystemd,
 	fact.Bus: kernel.SocketBus, fact.VigilSock: kernel.SocketVigil, fact.LoginSock: kernel.SocketLogin,
+	fact.NodeSock: kernel.SocketNode,
 }
 
 func socketClass(number uint32) fact.SocketClass {
@@ -616,7 +617,7 @@ var sockets = map[string]fact.SocketClass{
 	"/run/containerd/containerd.sock": fact.Containerd,
 	"/run/systemd/private":            fact.Systemd,
 	"/run/dbus/system_bus_socket":     fact.Bus,
-	"/run/vigil-node/node.sock":       fact.VigilSock,
+	"/run/vigil-node/node.sock":       fact.NodeSock,
 }
 
 // publicSockets give nobody anything they should not have.

@@ -211,6 +211,20 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 			return fmt.Errorf("add entries: %w", err)
 		}
 		defer insert.Close()
+		// Filling a gap below the head must make readers come back for it.
+		var backfillMin uint64
+		rewindPosition := func() error {
+			if backfillMin == 0 {
+				return nil
+			}
+			before := int64(backfillMin - 1)
+			if _, err := tx.ExecContext(ctx,
+				"UPDATE positions SET seq = ? WHERE journal = ? AND seq > ?",
+				before, string(id), before); err != nil {
+				return fmt.Errorf("rewind how far a journal was read: %w", err)
+			}
+			return nil
+		}
 		for i, signed := range offered {
 			entry, err := journal.Open(id, signed)
 			if err != nil {
@@ -227,11 +241,11 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 				case errors.Is(err, journal.ErrGap):
 					taken.Missing = true
 					taken.Head = head
-					return nil
+					return rewindPosition()
 				case errors.Is(err, journal.ErrForked):
 					taken.Forked = &signed
 					taken.Head = head
-					return nil
+					return rewindPosition()
 				case err != nil:
 					return err
 				}
@@ -253,7 +267,7 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 				if known != hash {
 					taken.Forked = &signed
 					taken.Head = head
-					return nil
+					return rewindPosition()
 				}
 				continue
 			}
@@ -265,7 +279,7 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 				if ok && entry.Prev != prev {
 					taken.Forked = &signed
 					taken.Head = head
-					return nil
+					return rewindPosition()
 				}
 			}
 			next, ok, err := storedEntry(ctx, tx, id, entry.Seq+1)
@@ -275,12 +289,18 @@ func (s *Store) Take(ctx context.Context, id identity.ID, offered []journal.Sign
 			if ok && !next.Resumes && next.Prev != hash {
 				taken.Forked = &signed
 				taken.Head = head
-				return nil
+				return rewindPosition()
 			}
 			if _, err := insert.ExecContext(ctx, string(id), int64(entry.Seq), entry.At.UnixNano(), signed.Payload, signed.Signature, hash[:]); err != nil {
 				return fmt.Errorf("add an entry: %w", err)
 			}
 			taken.Added++
+			if entry.Seq <= head.Seq && (backfillMin == 0 || entry.Seq < backfillMin) {
+				backfillMin = entry.Seq
+			}
+		}
+		if err := rewindPosition(); err != nil {
+			return err
 		}
 		taken.Head = head
 		return nil

@@ -93,7 +93,7 @@ func TestTheLaptopVouchesForWhereItIs(t *testing.T) {
 	}
 	// The link itself is a robot with habits of its own.
 	if a := w.kernel.authors[610]; a.Kind != kernel.AuthorService || a.Flags != kernel.AuthorFixed|kernel.AuthorArriving ||
-		w.kernel.services[a.Origin].ID == 0 || w.kernel.services[a.Origin].Reach&(1<<socketNumbers[fact.VigilSock]) == 0 {
+		w.kernel.services[a.Origin].ID == 0 || w.kernel.services[a.Origin].Reach&(1<<socketNumbers[fact.NodeSock]) == 0 {
 		t.Errorf("the link is %+v", a)
 	}
 	w.exit(610)
@@ -886,6 +886,21 @@ func TestAClosedKernelFeedStopsCleanly(t *testing.T) {
 		t.Error("the rules were not let go")
 	}
 	w.one(fact.SensorStopping)
+}
+
+func TestDoReturnsWithoutWaitingForTheLoopWhileStopping(t *testing.T) {
+	w := newWorld(t).start()
+	w.sensor.stopOnce.Do(func() { close(w.sensor.stopping) })
+	done := make(chan error, 1)
+	go func() { done <- w.sensor.Do(context.Background(), func() {}) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Do() succeeded while stopping")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Do() blocked while the sensor was stopping")
+	}
 }
 
 func TestSkippedFactsAreReported(t *testing.T) {

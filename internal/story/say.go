@@ -378,6 +378,8 @@ func socketName(s fact.Socket) string {
 		return "the system bus"
 	case fact.VigilSock:
 		return "Vigil's socket"
+	case fact.NodeSock:
+		return "the node's socket"
 	case fact.LoginSock:
 		return "a program in your own session"
 	}

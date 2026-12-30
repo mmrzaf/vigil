@@ -263,6 +263,24 @@ func TestAnAnsweredStoryKeepsWhatWasAlreadySeen(t *testing.T) {
 
 // An answer takes a moment to get around. What the service did in the meantime
 // is not what the owner answered about.
+func TestARepeatedMiddleEntryIsNotCountedAgain(t *testing.T) {
+	teller := newTeller()
+	first := teller.tell(networkShell(fact.Refused))
+	for range 2 {
+		if got := teller.tell(networkShell(fact.Refused)); got != first {
+			t.Fatal("the same action became a new story")
+		}
+	}
+	if got := first.Moments[0].Times; got != 3 {
+		t.Fatalf("Times = %d, want 3", got)
+	}
+	// The middle entry arrives again, as after a partial read retry.
+	replay := teller.engine.Add("web-1", 2, teller.at, networkShell(fact.Refused))
+	if replay != first || first.Moments[0].Times != 3 || first.Moments[0].AgainSeq != 3 {
+		t.Errorf("replayed middle entry changed %+v", first.Moments[0])
+	}
+}
+
 func TestWhatFollowsAnAnswerIsNotCoveredByIt(t *testing.T) {
 	program := func(path string) fact.Fact {
 		return fact.Fact{Kind: fact.ProgramStarted, Author: shop, Outcome: fact.Refused, Rule: fact.RuleProgram, Program: &fact.Program{Path: path, Reasons: []fact.Reason{fact.NewProgram}}}

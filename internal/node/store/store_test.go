@@ -105,8 +105,16 @@ func TestAGapCanBeFilledLater(t *testing.T) {
 	if got := take(t, s, id, entries[19:], true); got.Added != 11 || got.Head.Seq != 30 {
 		t.Fatalf("tail with a gap: %+v", got)
 	}
+	// Reading the tail advances the stored reader position; filling the gap
+	// must rewind it so the node reads the restored entries.
+	if err := s.Tell(ctx, id, 30, nil); err != nil {
+		t.Fatalf("Tell() error = %v", err)
+	}
 	if got := take(t, s, id, entries[5:19], false); got.Added != 14 || got.Forked != nil || got.Head.Seq != 30 {
 		t.Fatalf("filling the gap: %+v", got)
+	}
+	if pos, err := s.Position(ctx, id); err != nil || pos != 5 {
+		t.Fatalf("Position() = %d, %v; want 5 after backfill", pos, err)
 	}
 	got, _, err := s.After(ctx, id, 0, 100)
 	if err != nil || len(got) != 30 {

@@ -328,7 +328,7 @@ func (s *Sensor) undo(_ context.Context, a answer.Answer) {
 	spans := map[string]*span{}
 	var order []string
 	for _, change := range s.state.Changes[a.Origin] {
-		if a.Seen > 0 && (change.Seq == 0 || change.Seq > a.Seen) {
+		if a.Seen > 0 && change.Seq > a.Seen {
 			continue
 		}
 		if known := spans[change.Path]; known != nil {

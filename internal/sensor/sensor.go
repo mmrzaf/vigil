@@ -108,6 +108,10 @@ type Sensor struct {
 	requests chan func()
 	// tasks are the ones that go on beside the loop.
 	tasks sync.WaitGroup
+	// stopping closes when the loop stops, so work waiting to hand a request
+	// to it can return instead of blocking shutdown.
+	stopping chan struct{}
+	stopOnce sync.Once
 
 	book      *answer.Book
 	ownerHead journal.Head
@@ -200,11 +204,23 @@ func New(cfg Config) (*Sensor, error) {
 	}
 	s := &Sensor{
 		Config: cfg, state: before, journal: writer, store: kept, book: answer.NewBook(), requests: make(chan func(), 64),
-		running: map[uint64]*running{}, touched: map[string]*touch{}, again: map[string]*touch{}, suspects: map[string]time.Time{},
+		stopping: make(chan struct{}),
+		running:  map[uint64]*running{}, touched: map[string]*touch{}, again: map[string]*touch{}, suspects: map[string]time.Time{},
 		listens: map[uint16]listen{}, recent: map[string]*repeat{}, skipped: map[uint64]uint64{}, due: map[string]time.Time{},
 		missed: map[string]fact.Author{},
 	}
 	s.state.fill()
+	// Changes remembered before journal positions were recorded cannot be
+	// dated; treat them as older than every later entry so a new undo can
+	// still put them back.
+	for _, changes := range s.state.Changes {
+		for i := range changes {
+			if changes[i].Seq == 0 {
+				changes[i].Seq = 1
+				s.dirty = true
+			}
+		}
+	}
 	if damage != nil {
 		s.record(damaged(damage))
 	}
@@ -359,16 +375,22 @@ func (s *Sensor) Do(ctx context.Context, work func()) error {
 	case s.requests <- func() { defer close(done); work() }:
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-s.stopping:
+		return errors.New("the sensor is stopping")
 	}
 	select {
 	case <-done:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-s.stopping:
+		return errors.New("the sensor is stopping")
 	}
 }
 
 func (s *Sensor) stop() error {
+	// Wake work waiting to hand something to the loop before waiting for it.
+	s.stopOnce.Do(func() { close(s.stopping) })
 	// Logins cannot be labelled from here on. Whoever stopped the sensor had
 	// the right to, and must not be kept out by what it leaves behind.
 	s.try("let the rules go", s.Kernel.LetGo())

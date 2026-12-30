@@ -272,6 +272,7 @@ const (
 	// LoginSock belongs to a program the owner runs in a session.
 	LoginSock SocketClass = "login"
 	VigilSock SocketClass = "vigil"
+	NodeSock  SocketClass = "node"
 	OtherSock SocketClass = "other"
 )
 

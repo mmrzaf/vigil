@@ -1846,37 +1846,76 @@ static __always_inline bool dentry_named(struct dentry *dentry, const char *want
 	return bpf_strncmp(name, sizeof(name), want) == 0;
 }
 
+static __always_inline bool is_filesystem_root(struct dentry *dentry)
+{
+	struct dentry *up;
+
+	if (!dentry)
+		return false;
+	up = BPF_CORE_READ(dentry, d_parent);
+	return up == dentry || dentry_named(dentry, "/");
+}
+
+static __always_inline bool under_run(struct dentry *dentry)
+{
+	struct dentry *up;
+
+	if (!dentry_named(dentry, sock_run))
+		return false;
+	up = BPF_CORE_READ(dentry, d_parent);
+	return up && is_filesystem_root(up);
+}
+
 // The class of a socket found by its path when the sensor has not seen this
-// inode yet, such as one a daemon made when it restarted.
+// inode yet, such as one a daemon made when it restarted. The path from /run
+// is checked so a file named like a socket under another folder is not
+// mistaken for it.
 static __always_inline __u32 class_of_socket_path(struct dentry *dentry)
 {
-	struct dentry *parent, *grand;
+	struct dentry *parent, *grand, *great, *top;
 
 	if (!dentry)
 		return 0;
 	parent = BPF_CORE_READ(dentry, d_parent);
 	if (!parent || parent == dentry)
 		return 0;
-	if (dentry_named(dentry, sock_docker) && dentry_named(parent, sock_run))
+	grand = BPF_CORE_READ(parent, d_parent);
+	if (!grand || grand == parent)
+		return 0;
+	if (dentry_named(dentry, sock_docker) && dentry_named(parent, sock_run) && under_run(parent))
 		return SOCKET_DOCKER;
-	if (dentry_named(dentry, sock_containerd) && dentry_named(parent, sock_containerd_dir))
+	if (dentry_named(dentry, sock_containerd) && dentry_named(parent, sock_containerd_dir) &&
+	    dentry_named(grand, sock_run) && under_run(grand))
 		return SOCKET_CONTAINERD;
-	if (dentry_named(dentry, sock_bus) && dentry_named(parent, sock_dbus_dir))
+	if (dentry_named(dentry, sock_bus) && dentry_named(parent, sock_dbus_dir) &&
+	    dentry_named(grand, sock_run) && under_run(grand))
 		return SOCKET_BUS;
-	if (dentry_named(dentry, sock_private) && dentry_named(parent, sock_systemd_dir))
+	if (dentry_named(dentry, sock_private) && dentry_named(parent, sock_systemd_dir) &&
+	    dentry_named(grand, sock_run) && under_run(grand))
 		return SOCKET_SYSTEMD;
-	if (dentry_named(parent, sock_vigil_dir)) {
+	if (dentry_named(parent, sock_vigil_dir) && dentry_named(grand, sock_run) && under_run(grand)) {
 		if (dentry_named(dentry, sock_login) || dentry_named(dentry, sock_answers))
 			return SOCKET_VIGIL;
 	}
-	if (dentry_named(dentry, sock_node) && dentry_named(parent, sock_node_dir))
-		return SOCKET_VIGIL;
-	if (dentry_named(dentry, sock_recover) && dentry_named(parent, sock_recover_dir))
+	if (dentry_named(dentry, sock_node) && dentry_named(parent, sock_node_dir) &&
+	    dentry_named(grand, sock_run) && under_run(grand))
+		return SOCKET_NODE;
+	if (dentry_named(dentry, sock_recover) && dentry_named(parent, sock_recover_dir) &&
+	    dentry_named(grand, sock_run) && under_run(grand))
 		return SOCKET_PUBLIC;
-	if (dentry_named(dentry, sock_bus_leaf)) {
-		grand = BPF_CORE_READ(parent, d_parent);
-		if (grand && grand != parent && dentry_named(grand, sock_user_dir))
-			return SOCKET_SYSTEMD;
+	// The systemd of an account: /run/user/<uid>/systemd/private and
+	// /run/user/<uid>/bus.
+	great = BPF_CORE_READ(grand, d_parent);
+	if (great && great != grand) {
+		top = BPF_CORE_READ(great, d_parent);
+		if (top && great != top) {
+			if (dentry_named(dentry, sock_private) && dentry_named(parent, sock_systemd_dir) &&
+			    dentry_named(great, sock_user_dir) && dentry_named(top, sock_run) && under_run(top))
+				return SOCKET_SYSTEMD;
+			if (dentry_named(dentry, sock_bus_leaf) && dentry_named(great, sock_user_dir) &&
+			    dentry_named(top, sock_run) && under_run(top))
+				return SOCKET_SYSTEMD;
+		}
 	}
 	return 0;
 }

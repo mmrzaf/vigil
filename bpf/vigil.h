@@ -141,6 +141,8 @@ enum socket_class {
 	// Of a program the owner runs in a session: a terminal multiplexer, an
 	// agent that holds keys.
 	SOCKET_LOGIN = 7,
+	// Of the node, which a link may talk to and nothing else.
+	SOCKET_NODE = 8,
 };
 
 // A door's value holds its class, and above it the number of the only service

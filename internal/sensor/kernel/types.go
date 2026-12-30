@@ -160,6 +160,7 @@ const (
 	SocketVigil      uint32 = 5
 	SocketPublic     uint32 = 6
 	SocketLogin      uint32 = 7
+	SocketNode       uint32 = 8
 )
 
 const (
