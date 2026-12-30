@@ -661,6 +661,27 @@ func TestUndoOnlyPutsBackWhatWasSeen(t *testing.T) {
 	}
 }
 
+func TestLegacyUndoWithoutSeenPutsBackAll(t *testing.T) {
+	w := newWorld(t).start()
+	w.enrol()
+	intruder := w.stranger()
+	w.pass(11 * time.Minute)
+	change := func(name string) {
+		w.write(name, "* * * * * root /tmp/x\n")
+		w.saw(door(intruder, kernel.DoorOpened, 2, kernel.OutcomeWouldRefuse, name, ""))
+		w.pass(time.Second)
+	}
+	change("/etc/cron.d/first")
+	change("/etc/cron.d/second")
+	origin := originName(intruder.Origin)
+	w.answer(answer.Answer{Kind: answer.Undo, Host: "web-1", Story: "abcde", Origin: origin, Until: w.now.Add(time.Hour)})
+	for _, name := range []string{"/etc/cron.d/first", "/etc/cron.d/second"} {
+		if _, err := os.Stat(filepath.Join(w.root, name)); err == nil {
+			t.Errorf("%s was not put back by an undo from before 0.3.0", name)
+		}
+	}
+}
+
 func TestFreeze(t *testing.T) {
 	w := newWorld(t).start()
 	w.enrol()
