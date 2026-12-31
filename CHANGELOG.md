@@ -4,6 +4,14 @@ All notable changes to Vigil are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
+Update the laptop and every server together; the kernel programs and sensor must be installed as a pair.
+
+### Fixed
+
+- Capability checks, socket connections and outbound connections made by a service manager or container runtime while it is still preparing a unit or container are no longer attributed to that unit or container. Container healthchecks and GitMan builds stop appearing as `power:sys_admin`; use by the service's own process is still reported.
+
 ## [0.3.0] - 2026-12-30
 
 Update the laptop and every server together; labels and habits survive, and the kernel programs and sensor must be installed as a pair.
