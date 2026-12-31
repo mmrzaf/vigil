@@ -1608,10 +1608,12 @@ int BPF_PROG(on_capable, const struct cred *cred, struct user_namespace *ns, int
 		// Asking whether a power is there is not using it.
 		if ((opts & CAP_OPT_NOAUDIT) || BPF_CORE_READ(ns, level) != 0)
 			return 0;
+		if (is_prepared(&author))
+			return 0;
 		service = service_of(&author);
 		if (!is_restricted_service(&author, service))
 			return 0;
-		if (service ? service->powers & (1ULL << (cap & 63)) : is_prepared(&author))
+		if (service && service->powers & (1ULL << (cap & 63)))
 			return 0;
 		rule = RULE_POWER;
 	}
@@ -1979,11 +1981,13 @@ int BPF_PROG(on_local_connect, struct sock *sock, struct sock *other, struct soc
 		rule = RULE_STRANGER;
 		service = NULL;
 	} else {
+		if (is_prepared(&author))
+			return 0;
 		service = service_of(&author);
 		if (!class || class == SOCKET_PUBLIC || !is_restricted_service(&author, service))
 			return 0;
 		if (service ? service->reach & (1U << (class & 31)) :
-			      class == SOCKET_VIGIL || is_prepared(&author))
+			      class == SOCKET_VIGIL)
 			return 0;
 		// sshd, setting up a robot's session.
 		if ((author.flags & AUTHOR_ARRIVING) && class == SOCKET_SYSTEMD &&
@@ -2110,10 +2114,12 @@ static __always_inline int go_out(const void *address)
 	if (author.kind == AUTHOR_SYSTEM || author.kind == AUTHOR_OWNER)
 		return 0;
 	if (author.kind == AUTHOR_SERVICE) {
+		if (is_prepared(&author))
+			return 0;
 		service = service_of(&author);
 		if (!is_restricted_service(&author, service))
 			return 0;
-		if (service ? service->flags & SERVICE_GOES_OUT : is_prepared(&author))
+		if (service && service->flags & SERVICE_GOES_OUT)
 			return 0;
 	}
 
